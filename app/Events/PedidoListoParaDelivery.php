@@ -21,28 +21,23 @@ class PedidoListoParaDelivery implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new Channel('repartidores'),
+            new Channel('admin.pedidos'),
         ];
     }
 
     public function broadcastAs(): string
     {
-        return 'pedido.listo';
+        return 'pedido.listo_para_delivery';
     }
 
     public function broadcastWith(): array
     {
         return [
-            'id'              => $this->pedido->id,
-            'total'           => $this->pedido->total,
-            'punto_encuentro' => $this->pedido->punto_encuentro,
-            'cliente'         => [
-                'nombre_completo' => $this->pedido->cliente?->nombre_completo,
-            ],
-            'detalles' => $this->pedido->detalles->map(fn ($d) => [
-                'cantidad' => $d->cantidad,
-                'producto' => ['nombre' => $d->producto?->nombre],
-            ]),
+            'id' => $this->pedido->id,
+            'estado_anterior' => 'preparando',
+            'estado_nuevo' => 'listo_para_delivery',
+            'metodo_entrega' => $this->pedido->metodo_entrega,
+            'total' => $this->pedido->total,
         ];
     }
 }
