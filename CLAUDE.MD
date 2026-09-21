@@ -1,0 +1,118 @@
+# Agromarket FCVT — cliente Android nativo
+
+## Cómo trabajar conmigo (IMPORTANTE)
+- Yo escribo TODO el código. Tú eres guía paso a paso: NO crees ni edites archivos salvo que yo lo pida explícitamente. Única excepción: puedes actualizar la sección "Progreso" de este CLAUDE.md cuando yo confirme que un paso terminó y compila.
+- Cada paso: ruta completa del archivo (Windows), qué cambiar en formato ANTES/DESPUÉS, y una explicación breve del porqué y de cada concepto de Kotlin/Android que aparezca.
+- Cuando te pegue código o errores, revísalos y explícame qué está mal en vez de reescribirlos.
+- Español, conciso. Compara con React/Expo, que ya conozco.
+- Antes de dar un paso, VERIFICA en el repo qué existe realmente. Nunca asumas que algo ya está creado.
+- Si algo del original (Expo) o de este documento parece un error o contradice lo que ves, dímelo.
+- Versiones de librerías: no las inventes, indícame cómo consultarlas (maven-metadata.xml) o léelas del proyecto.
+
+## Contexto
+- Migración del cliente móvil de Expo/React Native a Android nativo: Kotlin + Jetpack Compose + Hilt + Retrofit + kotlinx.serialization, arquitectura MVVM.
+- Tesis de grado (ULEAM, FACIVITEC): app que digitaliza el canal de pedidos remotos de un emprendimiento universitario que hoy opera por WhatsApp.
+- Paquete actual: com.example.agromarket (DECIDIR el definitivo ANTES de registrar Firebase/Azure, porque quedan atados al paquete).
+- AGP 9.3.3, Kotlin 2.4.20, Hilt 2.60.1, Compose BOM 2026.09.00. Catálogo en gradle/libs.versions.toml. minSdk: verificar en app/build.gradle.kts (recomendado 26).
+- Backend Laravel 13 + Sanctum + PostgreSQL + Filament, en Docker. Solo cambia para pasar de Expo Push a FCM.
+- Pruebo probablemente en celular físico (IP de la PC en la WiFi). La URL base va en local.properties -> BuildConfig; tráfico http solo en debug (app/src/debug/).
+- Al final este repo se unirá al repo viejo con `git subtree add --prefix=android` (historial conservado); el Expo se retira al final (etiqueta expo-final).
+
+## Frontend original (Expo) — guía de referencia
+**Ruta:** `C:\Users\luism\Desktop\AGROMARKETORIGIN\Agromarket\frontend\mobile\src`
+(verificar que existe antes de usarla; si no puedes leerla, dímelo en vez de asumir su contenido)
+
+Es la app que funciona hoy. SOLO LECTURA: nunca modificarla. Es la fuente de verdad del comportamiento, no de la forma de escribir el código.
+
+### Cómo usarlo
+- Antes de guiarme en una pantalla, LEE su archivo original completo y dime qué reglas de negocio, endpoints y casos borde contiene.
+- Migra el comportamiento, no la sintaxis: nada de traducir línea por línea. Usa idioms de Android (ViewModel, StateFlow, Compose).
+- Si el original tiene un bug o un parche (ver "No replicar"), dímelo y propón la solución correcta en Android.
+- Si el original contradice este documento o el README del backend, gana el código del Expo; avísame de la diferencia.
+
+### Mapa: original -> Android
+| Original (src/...) | Contiene | Equivalente Android |
+|---|---|---|
+| services/api.ts | Axios, URL base, token Bearer, 401 | Módulo de red Hilt: OkHttp + AuthInterceptor + Retrofit |
+| services/pushNotifications.ts | Registro del token Expo | FCM (onNewToken) + POST auth/push-token |
+| services/realtime.ts | Echo/Reverb, canales repartidores y usuario.{id} | Cliente pusher-java como singleton, eventos en SharedFlow |
+| store/AuthContext.tsx | Sesión, refresco de usuario, push, emisor de navegación | SessionRepository (DataStore) + Intent en onCreate/onNewIntent |
+| store/CarritoContext.tsx | Carrito en memoria | CarritoRepository (StateFlow, BigDecimal, límite de stock) |
+| navigation/AppNavigator.tsx, ClienteTabs.tsx | Flujo por sesión, tabs, deep links de push | NavHost + Scaffold/NavigationBar, estado de sesión sellado |
+| constants/colors.ts, facultades.ts | Paleta, lista de facultades | ui/theme/Color.kt, util/Facultades.kt |
+| constants/microsoftAuth.ts | Config OAuth Microsoft | MSAL (solo si se decide Microsoft) |
+| types/index.ts | Modelos TS (los montos llegan como String) | data/remote/dto/* |
+| hooks/useProductos.ts, useNetworkStatus.ts | Catálogo, red | ViewModel con flatMapLatest + NetworkMonitor |
+| components/MapaCampus.tsx, MapaCampusPreview.tsx | Selector y visor de pin (pin_x/pin_y en %) | Composable de zoom/arrastre propio |
+| components/SinConexion.tsx | Pantalla sin red | Composable simple |
+| screens/auth/* | Login (solo Microsoft), CompletarPerfil; RegisterScreen NO está en el navegador | Según decisión de login |
+| screens/cliente/* | Catálogo, Carrito, Checkout (transferencia + Payphone), MisPedidos, SeguimientoPedido, Perfil | Un ViewModel por pantalla |
+| screens/repartidor/* | RepartidorTabs, Tablero, ViajeActual, EscanerQR (cola offline), Billetera | Idem + CameraX/ML Kit + WorkManager |
+
+### Orden de migración
+1. Red (api.ts) 2. Sesión y login 3. Tema y navegación 4. Catálogo y carrito 5. Checkout, MisPedidos, Seguimiento 6. Perfil 7. Modo repartidor 8. FCM y tiempo real.
+En cada paso, leer primero los archivos del original que aplican.
+
+## API real (base /api/; imágenes: {host}/archivos/{imagen_url}, host sin /api)
+- POST auth/microsoft {access_token} -> {token, usuario}
+- POST auth/login {correo, clave} -> {token, usuario} (existe en el backend; la UI del Expo no lo usa)
+- POST auth/completar-perfil {cedula, telefono} -> {usuario}
+- POST auth/postular-repartidor {facultad} -> {usuario}
+- GET auth/me -> usuario (SIN envoltorio); POST auth/logout; POST auth/push-token
+- GET productos?categoria_id&buscar; GET categorias
+- GET configuraciones/publicas -> mapa plano: cuenta_banco, cuenta_tipo, cuenta_numero, cuenta_titular, cuenta_cedula, costo_delivery
+- POST pedidos (multipart: metodo_entrega, comprobante, items[i][producto_id|cantidad], punto_encuentro, pin_x, pin_y)
+- POST pedidos/payphone/prepare -> {pedido, bridge_url, bridge_url_cajita}
+- GET pedidos; GET pedidos/{id} (con detalles, codigo_qr_hash, motivo_cancelacion)
+- GET repartidor/viaje-actual | disponibles | mis-liquidaciones
+- POST repartidor/{id}/accept; POST repartidor/{id}/complete {codigo_qr}
+- Errores de validación 422: {message, errors:{campo:[msgs]}}. Credenciales malas también llegan como 422 en el campo correo.
+- Tiempo real: Reverb (protocolo Pusher, puerto 8080, sin TLS). Canal público "repartidores", evento pedido.listo. Canal privado usuario.{id} (eventos repartidor.aprobado/rechazado); la autorización del canal privado no está clara en el Expo: revisar routes/channels.php del backend.
+- Push: hoy Expo Push; pasar a FCM. Los datos de la notificación traen pedido_id y tipo.
+
+## Convenciones de DTOs y red
+- kotlinx.serialization con @SerialName para snake_case. Json: ignoreUnknownKeys = true y coerceInputValues = true.
+- Montos y pines llegan como String ("0.00"): BigDecimal con FlexibleBigDecimalSerializer.
+- Enums con valor DESCONOCIDO por defecto (un estado nuevo del backend no debe romper la lista). EstadoPedido: pendiente_pago, pendiente_validacion, rechazado, preparando, listo_para_delivery, en_camino, entregado, cancelado (confirmar pendiente_pago en la migración).
+- Campos que pueden ser null: cedula (usuario que entró con Microsoft sin completar perfil), telefono, facultad, imagen_url, codigo_qr_hash, punto_encuentro, pin_x/pin_y.
+- Retrofit: la base termina en "/", las rutas de @POST/@GET no llevan "/" inicial.
+- Token: DataStore + copia en memoria para el interceptor. El 401 emite un evento de sesión expirada que SessionRepository convierte en SinSesion.
+- Estado de sesión como sealed interface: Cargando, SinSesion, PerfilIncompleto (sin cédula), Activa.
+
+## Reglas de negocio (README del proyecto)
+- El pedido nace en pendiente_validacion; el admin aprueba en Filament -> preparando (baja el stock y genera el hash QR).
+- El cliente muestra el QR con formato "{pedidoId}:{hash}"; el repartidor lo escanea -> POST repartidor/{id}/complete {codigo_qr = hash} -> entregado, y se acreditan $0.25 (configurable en la tabla configuraciones, incentivo_repartidor).
+- App única (patrón Uber): el modo Repartidor solo existe si estado_repartidor == aprobado; se entra desde Perfil. Cualquier usuario puede postular con su facultad.
+- Escáner offline-first: si no hay red se guarda el escaneo y se reintenta al recuperarla.
+- OJO: el Expo implementa además Payphone (tarjeta), costo_delivery y los estados pendiente_pago/cancelado, que el README no recoge. DECISIÓN PENDIENTE: si Payphone entra al MVP.
+- No agregar funcionalidades fuera de las reglas documentadas.
+
+## Entorno del backend (Docker, Windows)
+- El backend NO se instala en Windows: no hace falta PHP ni Composer local. Todo corre en Docker con scripts PowerShell en la raíz del repo viejo (scripts/dev.ps1, backend.ps1, docker.ps1).
+- Si PowerShell bloquea los scripts: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+- Rutina: `./scripts/dev.ps1 start` / `stop`. Panel admin en http://127.0.0.1:8000/admin. PostgreSQL publicado en el puerto 5433.
+- El backend NO monta volumen: cualquier cambio en backend/.env o en código PHP exige `./scripts/backend.ps1 rebuild` y volver a arrancar. Cambios en datos (migrate, seed) no lo requieren.
+- backend/.env debe tener DB_CONNECTION=pgsql, DB_HOST=host.docker.internal, DB_PORT=5433, APP_KEY (generar con `docker run --rm --entrypoint php agromarket-backend artisan key:generate --show`) y APP_URL con puerto. Un .env copiado de .env.example trae sqlite por defecto.
+- Si Postgres rechaza la contraseña, viene del volumen viejo: alinear con `docker exec agromarket_db psql -U postgres -c "ALTER USER postgres PASSWORD '...'"`.
+- Usuario cliente de prueba creado en Filament: correo e1234567890@live.uleam.edu.ec (rol cliente).
+
+## Decisiones pendientes
+- Login definitivo: Microsoft (MSAL + registro en Azure) o correo y clave.
+- Payphone en el MVP o fuera.
+- Paquete definitivo (antes de Firebase/Azure).
+
+## No replicar del Expo
+- console.log de depuración y el texto "Backend: API_URL" del Perfil.
+- Parches de "viaje válido" en ViajeActual/Tablero (arreglar el backend que devuelve pedidos incompletos).
+- IPs de fallback en api.ts y realtime.ts (usar local.properties; el build falla si faltan).
+- El 401 que borra el almacenamiento pero deja la UI con sesión.
+- Token push sin limpiar al cerrar sesión (orden correcto: borrar token push, logout en el servidor, limpiar local).
+- cambiarCantidad sin límite de stock; carrito sin vaciar al cerrar sesión.
+- Doble "$" en Checkout ("+ $${...}", "Delivery ${...}").
+- Etiquetas y colores de estado duplicados (centralizar en un enum + when exhaustivo).
+
+## Progreso
+- HECHO (verificar en el repo): proyecto base Empty Activity (Compose), plugins y dependencias Hilt/Retrofit/serialization, DTOs de login (FlexibleBigDecimalSerializer, Enums con EstadoRepartidor, AuthDtos) y AuthApi, permiso INTERNET, AgromarketApp con @HiltAndroidApp registrada con android:name, @AndroidEntryPoint en MainActivity. Módulo de red paso 1: API_HOST en local.properties -> BuildConfig.API_HOST (build falla si falta; buildConfig = true). Make Project (assembleDebug) compila.
+- POR VERIFICAR: que API_HOST en local.properties sea la IPv4 del adaptador Wi-Fi (hoy es 192.168.56.1, probable adaptador virtual; el celular no la alcanzaría). Versión estable de kotlinx-serialization-json (hoy 1.12.0-RC).
+- SIGUIENTE: módulo de red paso 2: http solo en debug (network security config en app/src/debug/); luego TokenHolder + evento de sesión expirada, AuthInterceptor, NetworkModule (Json, OkHttp declarado explícito, Retrofit, AuthApi). Después SessionRepository con DataStore y la pantalla de login.
+- Actualizar esta sección al terminar cada paso.
