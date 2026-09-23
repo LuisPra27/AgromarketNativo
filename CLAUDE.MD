@@ -97,9 +97,12 @@ En cada paso, leer primero los archivos del original que aplican.
 - Usuario cliente de prueba creado en Filament: correo e1234567890@live.uleam.edu.ec (rol cliente).
 
 ## Decisiones pendientes
-- Login definitivo: Microsoft (MSAL + registro en Azure) o correo y clave.
 - Payphone en el MVP o fuera.
-- Paquete definitivo (antes de Firebase/Azure).
+- Paquete definitivo (antes de Firebase/Azure). Urge: el registro de Azure queda atado al paquete y a la huella de firma. El Expo usa ec.uleam.fcvt.agromarket y su google-services.json ya está registrado con ese paquete.
+
+## Decisiones tomadas
+- Login SOLO con Microsoft (MSAL + registro en Azure), no correo y clave. Motivo: estudiantes, profesores y personal ya tienen cuenta institucional (@live.uleam.edu.ec o @uleam.edu.ec); delegar la identidad en Azure limita la app a gente de la ULEAM. El README del backend (Fase 6) dice lo contrario porque se decidió después. POST auth/login sigue existiendo en el backend y sirve como prueba de red, pero no va en la UI.
+- Pendiente de arreglar en el backend (fuera de la migración): el Expo usa el endpoint "common" de Microsoft (acepta cuentas personales) y AuthController::microsoft no valida el dominio del correo, así que hoy cualquier cuenta Microsoft entraría como cliente. Arreglo: tenant de la ULEAM en MSAL y validación del dominio en el backend, que es el control real.
 
 ## No replicar del Expo
 - console.log de depuración y el texto "Backend: API_URL" del Perfil.
@@ -112,7 +115,8 @@ En cada paso, leer primero los archivos del original que aplican.
 - Etiquetas y colores de estado duplicados (centralizar en un enum + when exhaustivo).
 
 ## Progreso
-- HECHO (verificar en el repo): proyecto base Empty Activity (Compose), plugins y dependencias Hilt/Retrofit/serialization, DTOs de login (FlexibleBigDecimalSerializer, Enums con EstadoRepartidor, AuthDtos) y AuthApi, permiso INTERNET, AgromarketApp con @HiltAndroidApp registrada con android:name, @AndroidEntryPoint en MainActivity. Módulo de red paso 1: API_HOST en local.properties -> BuildConfig.API_HOST (build falla si falta; buildConfig = true). Make Project (assembleDebug) compila.
+- HECHO (verificar en el repo): proyecto base Empty Activity (Compose), plugins y dependencias Hilt/Retrofit/serialization, DTOs de login (FlexibleBigDecimalSerializer, Enums con EstadoRepartidor, AuthDtos) y AuthApi, permiso INTERNET, AgromarketApp con @HiltAndroidApp registrada con android:name, @AndroidEntryPoint en MainActivity. Módulo de red paso 1: API_HOST en local.properties -> BuildConfig.API_HOST (build falla si falta; buildConfig = true). Paso 2: http solo en debug con app/src/debug/AndroidManifest.xml (usesCleartextTraffic="true" vía manifest merger; verificado en el merged manifest). Pasos 3-6: TokenHolder (@Volatile) y SessionEvents (SharedFlow) en data/session, OkHttp declarado explícito en el catálogo, AuthInterceptor (Accept, Bearer, 401 -> notificarSesionExpirada) y di/NetworkModule.kt (Json, OkHttpClient con timeouts de 10 s y logging solo en debug, Retrofit con base {API_HOST}/api/, AuthApi). assembleDebug compila y Hilt genera las factorías del módulo.
 - POR VERIFICAR: que API_HOST en local.properties sea la IPv4 del adaptador Wi-Fi (hoy es 192.168.56.1, probable adaptador virtual; el celular no la alcanzaría). Versión estable de kotlinx-serialization-json (hoy 1.12.0-RC).
-- SIGUIENTE: módulo de red paso 2: http solo en debug (network security config en app/src/debug/); luego TokenHolder + evento de sesión expirada, AuthInterceptor, NetworkModule (Json, OkHttp declarado explícito, Retrofit, AuthApi). Después SessionRepository con DataStore y la pantalla de login.
+- SIGUIENTE: módulo de red paso 7: prueba de humo (backend levantado, llamar a auth/login con el usuario de prueba y mirar Logcat). Después SessionRepository con DataStore y la pantalla de login.
+- Los pasos del módulo de red, con código y verificación, están en GUIA-RED.md.
 - Actualizar esta sección al terminar cada paso.
