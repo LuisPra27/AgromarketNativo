@@ -1,0 +1,21 @@
+package ec.uleam.fcvt.agromarket.data.remote
+
+import ec.uleam.fcvt.agromarket.data.remote.dto.LoginRequest
+import ec.uleam.fcvt.agromarket.data.remote.dto.LoginResponse
+import ec.uleam.fcvt.agromarket.data.remote.dto.MensajeDto
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioDto
+
+interface AuthApi {
+
+    @POST("auth/login")
+    suspend fun login(@Body request: LoginRequest): LoginResponse
+
+    @GET("auth/me")
+    suspend fun me(): UsuarioDto
+
+    @POST("auth/logout")
+    suspend fun logout(): MensajeDto
+}

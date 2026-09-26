@@ -16,13 +16,13 @@ plugins {
 }
 
 android {
-    namespace = "com.example.agromarket"
+    namespace = "ec.uleam.fcvt.agromarket"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.agromarket"
+        applicationId = "ec.uleam.fcvt.agromarket"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -78,4 +78,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging.interceptor)
     implementation(libs.kotlinx.serialization.json)
+
+    // Sesión
+    implementation(libs.androidx.datastore.preferences)
 }
