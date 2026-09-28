@@ -13,3 +13,9 @@ data object MisPedidos
 
 @Serializable
 data object Perfil
+
+@Serializable
+data object Checkout
+
+@Serializable
+data class SeguimientoPedido(val pedidoId: Int)

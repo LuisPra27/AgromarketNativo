@@ -9,10 +9,10 @@ El estado general del proyecto está en `CLAUDE.MD`, sección "Progreso". Esta g
 
 - [0. Comandos útiles](#0-comandos-útiles)
 - [1. Red](#1-red) — HECHO
-- [2. Sesión](#2-sesión) — en curso
-- [3. Tema y navegación](#3-tema-y-navegación) — pendiente
-- [4. Catálogo y carrito](#4-catálogo-y-carrito) — pendiente
-- [5. Checkout, MisPedidos y Seguimiento](#5-checkout-mispedidos-y-seguimiento) — pendiente
+- [2. Sesión](#2-sesión) — HECHO
+- [3. Tema y navegación](#3-tema-y-navegación) — HECHO
+- [4. Catálogo y carrito](#4-catálogo-y-carrito) — HECHO
+- [5. Checkout, MisPedidos y Seguimiento](#5-checkout-mispedidos-y-seguimiento) — en curso
 - [6. Perfil](#6-perfil) — pendiente
 - [7. Modo repartidor](#7-modo-repartidor) — pendiente
 - [8. FCM y tiempo real](#8-fcm-y-tiempo-real) — pendiente
@@ -384,7 +384,7 @@ paquete definitivo debe decidirse antes.
   servidor y después limpiar lo local.
 - El carrito que sobrevive al cierre de sesión.
 
-### 2.1 Dependencia de DataStore
+### 2.1 Dependencia de DataStore — HECHO
 
 DataStore sustituye a SharedPreferences y hace de `AsyncStorage`: guarda pares clave-valor en disco,
 de forma asíncrona, y los expone como `Flow`.
@@ -421,28 +421,214 @@ En `dependencies`, debajo del bloque `// Red`:
 
 **Verificar:** Sync y Make Project.
 
-### 2.2 SessionRepository — pendiente
+### 2.2 EstadoSesion y SessionRepository — HECHO
 
-Guardará el token y el usuario, rellenará el `TokenHolder` al arrancar, escuchará `sesionExpirada` y
-expondrá el estado de sesión como `sealed interface`: `Cargando`, `SinSesion`, `PerfilIncompleto`
-(usuario sin cédula) y `Activa`.
+`data/session/EstadoSesion.kt`: `sealed interface` con `Cargando`, `SinSesion`,
+`PerfilIncompleto(usuario)` y `Activa(usuario)`. Usa `UsuarioDto` como modelo, sin capa de dominio
+aparte: decisión consciente para una app de este tamaño.
 
-### 2.3 Login con MSAL — pendiente
+`data/session/SessionRepository.kt` (`@Singleton`): DataStore llamado "sesion" con las claves `token`
+y `usuario`, `StateFlow<EstadoSesion>`, y en el `init` dos corrutinas: cargar la sesión guardada
+(rellenando el `TokenHolder`) y escuchar `sesionExpirada` para limpiar. `cerrarSesion()` llama a
+`POST auth/logout` **antes** de borrar lo local, porque el interceptor necesita el token para esa
+llamada; el backend aprovecha y pone `expo_push_token` a null.
+
+La regla del perfil incompleto vive en un solo sitio: sin `cedula` -> `PerfilIncompleto`.
+
+### 2.3 Login con Microsoft (MSAL) — HECHO
+
+**Decidido:** login solo con Microsoft, para limitar la app a cuentas de la ULEAM. El registro de
+Azure "Agromarket FCVT" es multitenant y ya estaba probado con una cuenta real de estudiante.
+
+- **Azure**: plataforma Android con paquete `ec.uleam.fcvt.agromarket` y el hash base64 del keystore
+  de debug. El APK de entrega irá firmado con otro keystore: habrá que añadir su hash como segundo
+  redirect URI, o el login funcionará en desarrollo y fallará en la entrega.
+- **`res/raw/msal_config.json`**: `account_mode: SINGLE`, autoridad `common`, redirect `msauth://...`
+  con el hash **codificado** (`%2F`, `%3D`). El client ID no es secreto y va al repo.
+- **Manifest**: `BrowserTabActivity` con `intent-filter` de esquema `msauth`; ahí el hash va **sin**
+  codificar y con barra inicial en `path`.
+- **`settings.gradle.kts`**: repositorio `Duo-SDK-Feed` de Microsoft, limitado con
+  `content { includeGroup("com.microsoft.device.display") }`, porque `display-mask` (dependencia de
+  MSAL) no está en Maven Central.
+- **`data/auth/MicrosoftAuthClient.kt`**: envuelve MSAL en funciones `suspend` con
+  `suspendCancellableCoroutine`; `Mutex` para crear la aplicación una sola vez; `onCancel` resuelve
+  con `MicrosoftCancelado` para no mostrar un error cuando el usuario se arrepiente.
+- Flujo: MSAL devuelve el `access_token` de Graph -> `POST auth/microsoft` -> token de Sanctum.
+
+### 2.4 Pantallas de autenticación — HECHO
+
+En `ui/auth`: `LoginViewModel` + `LoginScreen` (logo, botón naranja, snackbar) y
+`CompletarPerfilViewModel` + `CompletarPerfilScreen` (cédula de 10 dígitos y teléfono, `imePadding`).
+
+`util/ErroresApi.kt` centraliza la traducción de excepciones: la extensión `Throwable.mensajeApi`
+prioriza `errors[campo][0]` sobre `message` (en un 422 de Laravel el primero es el mensaje útil) y
+convierte `IOException` en "Sin conexión con el servidor".
+
+**Pendiente del backend, fuera de la migración:** `AuthController::microsoft` no valida el dominio
+del correo, así que hoy cualquier cuenta Microsoft entraría como cliente. El control real va ahí, no
+en el cliente.
 
 ---
 
-## 3. Tema y navegación
+## 3. Tema y navegación — HECHO
 
-Pendiente. Paleta de `constants/colors.ts` a `ui/theme/Color.kt`, lista de facultades a
-`util/Facultades.kt`, y `NavHost` con `Scaffold`/`NavigationBar` en lugar de `AppNavigator.tsx`.
+### 3.1 Paleta y tema
 
-## 4. Catálogo y carrito
+`ui/theme/Color.kt` con los colores de `constants/colors.ts` y `Theme.kt` con un `lightColorScheme`
+que los mapea a roles de Material 3 (`primary` verde, `secondary` naranja, `background` hueso).
+Sin modo oscuro y **sin color dinámico**: el original es solo claro, y el color dinámico teñiría la
+app con el fondo de pantalla del usuario, borrando la marca.
 
-Pendiente.
+### 3.2 Navegación
 
-## 5. Checkout, MisPedidos y Seguimiento
+- `navigation-compose` 2.10.2 y `material-icons-core` **1.7.8 fijado a mano**: `material3` 1.4.0 ya
+  no arrastra los iconos y el BOM no los gestiona; ese artefacto quedó congelado en esa versión.
+- `ui/navigation/Rutas.kt`: rutas **type-safe**, `@Serializable data object` por destino. Se navega
+  con el objeto, no con una cadena, así que un error de nombre no compila.
+- `ui/navigation/NavegacionCliente.kt`: `Scaffold` + `NavigationBar` con las 4 pestañas y un
+  `NavHost`. El `navigate` lleva `popUpTo(startDestination){ saveState = true }`, `launchSingleTop` y
+  `restoreState`: sin eso, cambiar de pestaña apila pantallas y el botón Atrás recorre todas.
+- `MainActivity` solo observa `EstadoSesion` con un `when` exhaustivo. Nadie ordena "ve al login":
+  cambia el estado y la UI reacciona. Por eso el 401 expulsa de verdad.
 
-Pendiente. Decisión abierta: si Payphone entra en el MVP.
+**Del Expo NO se replica** el baile de `navigationRef` + `eventoPendienteRef` + `onReady` para las
+notificaciones: en Android eso se resuelve leyendo el `Intent` en `onCreate`/`onNewIntent` (sección 8).
+
+**Pendiente:** badge de cantidad en la pestaña Carrito; necesita el `CarritoRepository`.
+
+---
+
+## 4. Catálogo y carrito — HECHO
+
+### Qué dice el backend
+
+`GET productos` solo devuelve productos con **`stock > 0`**, ordenados por nombre y con la categoría
+incrustada. `categoria_id` y `buscar` son opcionales; `buscar` es un `ilike`.
+
+### Bugs del Expo que NO se replican
+
+1. Una petición por cada tecla: `useProductos` no tiene debounce.
+2. El *pull to refresh* nunca se ve: el `FlatList` solo se dibuja cuando `cargando` es `false`, así
+   que `refreshing={cargando}` es siempre falso.
+3. El error se captura y no se muestra: si el backend se cae, el usuario lee "No hay productos".
+4. Colores a mano (`#16a34a`) que no salen de la paleta.
+5. `agregar()` sin límite de stock (eso toca al carrito).
+
+### 4.1 DTOs, API e imágenes — HECHO
+
+`CatalogoDtos.kt` (`ProductoDto` con `precio` como `BigDecimal` y `categoria` nullable),
+`CatalogoApi.kt` (Retrofit omite los `@Query` nulos, así que el filtro opcional sale gratis),
+proveedor en `NetworkModule`, Coil 3.6.3 (`coil-compose` + `coil-network-okhttp`) y
+`util/Imagenes.kt` con `urlArchivo()`, porque las imágenes se sirven en `{host}/archivos/...`, fuera
+de `/api` y sin token.
+
+### 4.2 CatalogoViewModel — HECHO
+
+Dos flujos con papeles distintos: `_estado` para la UI, inmediato, y `filtro` para disparar
+peticiones, amortiguado con `debounce(300)` (requiere `@OptIn(FlowPreview::class)`),
+`distinctUntilChanged()` y `collectLatest`, que cancela la petición en vuelo cuando cambia el filtro
+y evita respuestas desordenadas. El campo `recarga` es un contador que hace distinto al filtro para
+forzar el *pull to refresh* pese a `distinctUntilChanged`. Las categorías fallan en silencio; el
+error que sí se muestra es el de los productos.
+
+### 4.3 CatalogoScreen — HECHO
+
+Buscador, chips de categoría (`FilterChip` en un `LazyRow`), `LazyColumn` con `key = { it.id }` y
+`AsyncImage` de Coil. Tres estados de carga distintos, que es lo que el Expo mezclaba en uno:
+`cargandoInicial` (rueda centrada), cambio de filtro o búsqueda (**sin indicador**: la lista anterior
+se queda quieta) y `refrescando` (el indicador del gesto). El vacío distingue "no hay productos" de
+"no se pudo cargar".
+
+### 4.4 Carrito — HECHO
+
+`data/carrito/CarritoRepository.kt` (`@Singleton`, en memoria): `StateFlow<List<ItemCarrito>>` y los
+derivados `cantidadTotal` y `total` como flujos, nunca campos guardados. Dinero en `BigDecimal`: el
+Expo multiplicaba `Number(precio)` en coma flotante y el total podía no cuadrar con el del backend.
+
+**Decisión propia, distinta del Expo:** `cambiarCantidad` **nunca elimina**. La cantidad se limita con
+`coerceIn(1, stock)` y para eliminar está `quitar()`. El invariante queda fácil de defender: un item
+del carrito siempre tiene entre 1 y `stock` unidades. En la UI, el botón `-` se desactiva en 1 y el
+`+` al llegar al stock, así el tope se ve y no solo se aplica.
+
+`SessionRepository.limpiarLocal()` lo vacía, así que el carrito muere tanto al cerrar sesión como
+cuando un 401 expulsa al usuario. El Expo tenía `limpiar()` pero no la llamaba nunca.
+
+`ui/client/CarritoViewModel.kt` + `CarritoScreen.kt`: filas con imagen, controles de cantidad y
+subtotal; pie fijo con `Modifier.weight(1f)` en la lista; `AlertDialog` solo para vaciar, que es la
+única acción destructiva. El badge de la pestaña usa `BadgedBox` y lee el mismo repositorio, así que
+sube solo al agregar desde el catálogo.
+
+`util/Moneda.kt` con `BigDecimal.aDinero()`: el único sitio de la app que escribe el `$`. En el Expo
+cada pantalla lo concatenaba a mano, y por eso el Checkout tiene un doble `$`.
+
+---
+
+## 5. Checkout, MisPedidos y Seguimiento — en curso
+
+**Payphone: fuera del MVP, con el hueco preparado.** El tutor lo quiere fuera y los dueños lo piden,
+así que va al final de la cola. `EstadoPedido` incluye `pendiente_pago` y `cancelado` porque **existen
+en la base** (migración `add_payphone_a_pedidos`), y así los pedidos creados desde el Expo se leen
+bien durante la transición. El `intent-filter` de `agromarket://payphone-redirect` **no** se registra
+hasta que se implemente: es superficie de ataque.
+
+### 5.1 - 5.2 DTOs y API — HECHO
+
+Enums `EstadoPedido` y `MetodoEntrega` con `DESCONOCIDO`, `FlexibleBigDecimalNullableSerializer`
+(los pines y `costo_delivery` pueden faltar), `PedidoDto`/`DetallePedidoDto`/`ConfiguracionesPublicasDto`.
+
+`PedidoApi` con **multipart**: `@Part` para los campos, `MultipartBody.Part` para el archivo y
+`@PartMap` con claves `items[i][producto_id]`, que es como Laravel espera un array. El mapa necesita
+`@JvmSuppressWildcards` o Retrofit lo rechaza **en tiempo de ejecución**, no al compilar. Las partes
+nulas se omiten solas, así que los campos de delivery solo viajan si aplican.
+
+Aquí **no** se pone `Content-Type` a mano: OkHttp calcula el `boundary`. Era justo lo que rompería el
+header fijo del Axios del Expo.
+
+### 5.3 - 5.4 Checkout — HECHO
+
+`util/Archivos.kt` copia el `content://` Uri a `cacheDir` antes de subirlo: el selector no da rutas,
+y OkHttp necesita algo que pueda leer varias veces por si reintenta.
+
+`CheckoutViewModel` usa `combine` para el total (subtotal del carrito + delivery si aplica), nunca
+guardado. `puedeEnviar` reúne las validaciones que el Expo comprobaba con dos `Alert` seguidos.
+
+`CheckoutScreen` usa el **Photo Picker** (`PickVisualMedia`): corre fuera de la app y **no pide
+permiso de galería**, a diferencia del `requestMediaLibraryPermissionsAsync` del Expo.
+
+**Del backend:** si falta stock, `store` lanza una `Exception` genérica y llega como **500**, no 422;
+`mensajeApi` igual saca el motivo real.
+
+### 5.5 Mapa del campus — HECHO
+
+`ui/components/MapaCampus.kt`, sin librerías: `detectTransformGestures` (zoom y arrastre),
+`graphicsLayer` (dibuja sin re-medir) y `detectTapGestures` para poner el pin **tocando donde estás**.
+
+El porcentaje sale de invertir la transformación:
+`enContenido = (punto - centro - desplazamiento) / escala + centro`.
+**El Expo no divide por el zoom**, y por eso allí el pin se descuadra al acercar. El pin se dibuja
+fuera de la capa escalada, o crecería 4x.
+
+El asset se carga con una `ImageRequest` de Coil a 2400 px y `RGB_565` (~9,7 MB en vez de 19,5):
+Coil decodifica al tamaño de dibujo y eso se ve borroso al hacer zoom.
+
+**El mapa es provisional.** Al cambiarlo: actualizar `RELACION_MAPA`, y recordar que los pines
+guardados son porcentajes de *esa* imagen, así que un encuadre distinto mueve los pines viejos.
+
+### 5.6 Mis Pedidos — HECHO
+
+`ui/components/EstadoPedidoUi.kt`: extensiones `EstadoPedido.etiqueta` y `.color` con un `when`
+exhaustivo. El Expo duplicaba `ESTADO_CONFIG` en dos pantallas y caía en un `??` que mostraba
+`listo_para_delivery` en crudo; aquí, si se añade un estado, **no compila** hasta decidir cómo se ve.
+
+La tarjeta muestra `numero_orden_cliente` (contador por cliente) y no el id global: el usuario ve
+"Pedido #1". Ese campo existe en la tabla y **no estaba en los tipos del Expo**.
+
+`LaunchedEffect(Unit) { cargar() }` hace de `useFocusEffect`: al volver a la pestaña la pantalla
+entra de nuevo en composición y recarga, mientras la lista anterior sigue visible.
+
+### 5.7 Seguimiento del pedido — pendiente
+
+Detalle, estados, `motivo_cancelacion` y el QR con formato `{pedidoId}:{hash}`.
 
 ## 6. Perfil
 

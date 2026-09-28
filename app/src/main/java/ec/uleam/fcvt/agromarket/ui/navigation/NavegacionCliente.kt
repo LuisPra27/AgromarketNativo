@@ -11,6 +11,8 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -31,6 +35,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import ec.uleam.fcvt.agromarket.ui.client.CarritoScreen
+import ec.uleam.fcvt.agromarket.ui.client.CarritoViewModel
+import ec.uleam.fcvt.agromarket.ui.client.CatalogoScreen
+import ec.uleam.fcvt.agromarket.ui.client.CheckoutScreen
+import ec.uleam.fcvt.agromarket.ui.client.MisPedidosScreen
 import kotlin.reflect.KClass
 
 private data class Pestania(
@@ -53,6 +62,8 @@ fun NavegacionCliente(onCerrarSesion: () -> Unit) {
     val navController = rememberNavController()
     val entrada by navController.currentBackStackEntryAsState()
     val destinoActual = entrada?.destination
+    val carritoViewModel: CarritoViewModel = hiltViewModel()
+    val cantidadCarrito by carritoViewModel.cantidadTotal.collectAsStateWithLifecycle()
 
     Scaffold(
         bottomBar = {
@@ -71,8 +82,15 @@ fun NavegacionCliente(onCerrarSesion: () -> Unit) {
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(pestania.icono, contentDescription = pestania.etiqueta) },
-                        label = { Text(pestania.etiqueta) }
+                        icon = {
+                            if (pestania.clase == Carrito::class && cantidadCarrito > 0) {
+                                BadgedBox(badge = { Badge { Text("$cantidadCarrito") } }) {
+                                    Icon(pestania.icono, contentDescription = pestania.etiqueta)
+                                }
+                            } else {
+                                Icon(pestania.icono, contentDescription = pestania.etiqueta)
+                            }
+                        },
                     )
                 }
             }
@@ -83,9 +101,36 @@ fun NavegacionCliente(onCerrarSesion: () -> Unit) {
             startDestination = Catalogo,
             modifier = Modifier.padding(relleno)
         ) {
-            composable<Catalogo> { EnConstruccion("Catálogo") }
-            composable<Carrito> { EnConstruccion("Carrito") }
-            composable<MisPedidos> { EnConstruccion("Mis pedidos") }
+            composable<Catalogo> { CatalogoScreen() }
+            composable<Carrito> {
+                CarritoScreen(
+                    onSeguirComprando = {
+                        navController.navigate(Catalogo) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onIrAPagar = { navController.navigate(Checkout) }
+                )
+            }
+            composable<Checkout> {
+                CheckoutScreen(
+                    onAtras = { navController.popBackStack() },
+                    onPedidoCreado = {
+                        navController.navigate(MisPedidos) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                        }
+                    }
+                )
+            }
+            composable<MisPedidos> {
+                MisPedidosScreen(
+                    onAbrirPedido = { pedidoId -> navController.navigate(SeguimientoPedido(pedidoId)) }
+                )
+            }
+            composable<SeguimientoPedido> { EnConstruccion("Seguimiento del pedido") }
             composable<Perfil> { EnConstruccion("Perfil", onCerrarSesion) }
         }
     }

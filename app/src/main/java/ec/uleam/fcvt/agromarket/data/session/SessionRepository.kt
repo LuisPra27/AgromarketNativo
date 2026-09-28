@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import ec.uleam.fcvt.agromarket.data.carrito.CarritoRepository
 import ec.uleam.fcvt.agromarket.data.remote.AuthApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioDto
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,7 +28,8 @@ class SessionRepository @Inject constructor(
     private val json: Json,
     private val tokenHolder: TokenHolder,
     private val sessionEvents: SessionEvents,
-    private val authApi: AuthApi
+    private val authApi: AuthApi,
+    private val carritoRepository: CarritoRepository
 ) {
 
     private val claveToken = stringPreferencesKey("token")
@@ -90,6 +92,7 @@ class SessionRepository @Inject constructor(
     }
 
     private suspend fun limpiarLocal() {
+        carritoRepository.vaciar()
         tokenHolder.actualizar(null)
         context.dataStore.edit { it.clear() }
         _estado.value = EstadoSesion.SinSesion
