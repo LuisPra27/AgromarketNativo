@@ -19,6 +19,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Solo para display-mask, una dependencia de MSAL (pantallas Surface Duo)
+        // que Microsoft no publica en Maven Central.
+        maven("https://pkgs.dev.azure.com/MicrosoftDeviceSDK/DuoSDK-Public/_packaging/Duo-SDK-Feed/maven/v1") {
+            content { includeGroup("com.microsoft.device.display") }
+        }
     }
 }
 

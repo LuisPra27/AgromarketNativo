@@ -37,3 +37,17 @@ data class ApiErrorDto(
 data class MensajeDto(
     val message: String? = null
 )
+@Serializable
+data class MicrosoftLoginRequest(
+    @SerialName("access_token") val accessToken: String
+)
+@Serializable
+data class CompletarPerfilRequest(
+    val cedula: String,
+    val telefono: String
+)
+
+@Serializable
+data class UsuarioResponse(
+    val usuario: UsuarioDto
+)

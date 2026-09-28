@@ -1,0 +1,16 @@
+{
+  "client_id": "bae7931d-8913-47bd-a1c0-796cbabbdb63",
+  "redirect_uri": "msauth://ec.uleam.fcvt.agromarket/GXvuMlu8mqj%2F7%2FLN2H3wXRHRfOU%3D",
+  "account_mode": "SINGLE",
+  "authorization_user_agent": "DEFAULT",
+  "broker_redirect_uri_registered": false,
+  "authorities": [
+    {
+      "type": "AAD",
+      "audience": {
+        "type": "AzureADandPersonalMicrosoftAccount",
+        "tenant_id": "common"
+      }
+    }
+  ]
+}
