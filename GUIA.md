@@ -12,7 +12,7 @@ El estado general del proyecto está en `CLAUDE.MD`, sección "Progreso". Esta g
 - [2. Sesión](#2-sesión) — HECHO
 - [3. Tema y navegación](#3-tema-y-navegación) — HECHO
 - [4. Catálogo y carrito](#4-catálogo-y-carrito) — HECHO
-- [5. Checkout, MisPedidos y Seguimiento](#5-checkout-mispedidos-y-seguimiento) — en curso
+- [5. Checkout, MisPedidos y Seguimiento](#5-checkout-mispedidos-y-seguimiento) — HECHO
 - [6. Perfil](#6-perfil) — pendiente
 - [7. Modo repartidor](#7-modo-repartidor) — pendiente
 - [8. FCM y tiempo real](#8-fcm-y-tiempo-real) — pendiente
@@ -563,7 +563,7 @@ cada pantalla lo concatenaba a mano, y por eso el Checkout tiene un doble `$`.
 
 ---
 
-## 5. Checkout, MisPedidos y Seguimiento — en curso
+## 5. Checkout, MisPedidos y Seguimiento — HECHO
 
 **Payphone: fuera del MVP, con el hueco preparado.** El tutor lo quiere fuera y los dueños lo piden,
 así que va al final de la cola. `EstadoPedido` incluye `pendiente_pago` y `cancelado` porque **existen
@@ -626,9 +626,28 @@ La tarjeta muestra `numero_orden_cliente` (contador por cliente) y no el id glob
 `LaunchedEffect(Unit) { cargar() }` hace de `useFocusEffect`: al volver a la pestaña la pantalla
 entra de nuevo en composición y recarga, mientras la lista anterior sigue visible.
 
-### 5.7 Seguimiento del pedido — pendiente
+### 5.7 Seguimiento del pedido — HECHO
 
-Detalle, estados, `motivo_cancelacion` y el QR con formato `{pedidoId}:{hash}`.
+`zxing-core` (Java puro: solo genera la matriz, nosotros la pintamos; `zxing-android-embedded` se
+reserva para el escáner del repartidor) y `util/Qr.kt`. Detalles que importan para que el QR se lea:
+`ErrorCorrectionLevel.M` (aguanta un 15% dañado), `MARGIN 1` (sin zona tranquila muchos escáneres
+fallan) y **blanco y negro puros**; el Expo lo pintaba verde, bonito y con menos contraste.
+
+El valor codificado es `"{id}:{hash}"` con el **id global**, no el número de orden del cliente: es lo
+que el repartidor escanea y lo que el backend espera. Se memoiza con `remember(pedidoId, hash)`, o se
+regeneraría en cada refresco.
+
+**Polling:** un `while (true)` con `delay(10_000)` dentro de `LaunchedEffect`. La corrutina muere
+sola al salir de la pantalla, así que es el `clearInterval` que no se puede olvidar. Y la clave del
+efecto incluye `estado.esEstadoFinal`: cuando el pedido llega a entregado, rechazado o cancelado,
+Compose cancela el efecto y el `return@LaunchedEffect` lo corta. **El Expo sigue preguntando para
+siempre**, incluso en un pedido ya entregado.
+
+El `when` del estado manda rechazado y cancelado a su propia tarjeta (con `motivo_cancelacion`) y el
+resto a la línea de tiempo, que usa `errorContainer`/`onErrorContainer` en vez de un rojo inventado.
+
+**Pendiente:** probarlo en el celular (que el QR aparezca solo al aprobar en Filament y que un lector
+externo lo lea).
 
 ## 6. Perfil
 

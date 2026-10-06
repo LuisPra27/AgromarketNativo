@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  El frente es el logo escalado al 66% del lienzo (zona segura del icono
+  adaptativo): el lanzador recorta según la forma del dispositivo y solo
+  garantiza visible esa parte central. Sin ese margen, las letras de los
+  extremos de AGROMARKET quedarían cortadas.
+  Sin capa monochrome: el logo es texto a color y no se reduce a una silueta
+  legible, así que en Android 13+ el lanzador usará el icono normal.
+-->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <background android:drawable="@color/fondo_icono" />
+    <foreground android:drawable="@mipmap/ic_launcher_frente" />
 </adaptive-icon>

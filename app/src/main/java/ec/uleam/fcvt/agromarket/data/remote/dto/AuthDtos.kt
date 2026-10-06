@@ -51,3 +51,8 @@ data class CompletarPerfilRequest(
 data class UsuarioResponse(
     val usuario: UsuarioDto
 )
+
+@Serializable
+data class PostularRepartidorRequest(
+    val facultad: String
+)

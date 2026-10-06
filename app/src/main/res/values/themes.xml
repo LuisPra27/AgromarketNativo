@@ -2,4 +2,16 @@
 <resources>
 
     <style name="Theme.Agromarket" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!--
+      Desde Android 12 el sistema siempre muestra una pantalla de arranque. Sin
+      configurarla sale el icono sobre fondo blanco. postSplashScreenTheme es lo
+      que hace que, al estar lista la actividad, se salte al tema normal.
+    -->
+    <style name="Theme.Agromarket.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/fondo_icono</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_frente</item>
+        <item name="postSplashScreenTheme">@style/Theme.Agromarket</item>
+    </style>
+
 </resources>

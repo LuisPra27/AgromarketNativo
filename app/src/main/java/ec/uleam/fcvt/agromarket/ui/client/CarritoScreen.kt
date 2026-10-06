@@ -41,10 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import ec.uleam.fcvt.agromarket.data.carrito.ItemCarrito
+import ec.uleam.fcvt.agromarket.ui.components.ImagenProducto
 import ec.uleam.fcvt.agromarket.util.aDinero
-import ec.uleam.fcvt.agromarket.util.urlArchivo
 
 @Composable
 fun CarritoScreen(
@@ -172,23 +171,11 @@ private fun FilaCarrito(
     Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
 
-            val url = urlArchivo(item.producto.imagenUrl)
-            if (url != null) {
-                AsyncImage(
-                    model = url,
-                    contentDescription = item.producto.nombre,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(80.dp)
-                )
-            } else {
-                Box(modifier = Modifier.size(80.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = "Sin foto",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ImagenProducto(
+                imagenUrl = item.producto.imagenUrl,
+                descripcion = item.producto.nombre,
+                modifier = Modifier.size(80.dp)
+            )
 
             Column(modifier = Modifier
                 .weight(1f)

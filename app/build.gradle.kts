@@ -93,4 +93,10 @@ dependencies {
     // Imágenes
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+
+    // Códigos QR
+    implementation(libs.zxing.core)
+
+    // Pantalla de arranque
+    implementation(libs.androidx.core.splashscreen)
 }

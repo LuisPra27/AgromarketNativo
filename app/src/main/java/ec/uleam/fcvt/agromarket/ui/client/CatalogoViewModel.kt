@@ -8,14 +8,10 @@ import ec.uleam.fcvt.agromarket.data.remote.CatalogoApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.CategoriaDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.ProductoDto
 import ec.uleam.fcvt.agromarket.util.mensajeApi
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -40,25 +36,41 @@ class CatalogoViewModel @Inject constructor(
     private val json: Json
 ) : ViewModel() {
 
-    val idsEnCarrito: StateFlow<Set<Int>> = carritoRepository.items
-        .map { lista -> lista.map { it.producto.id }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    fun agregar(producto: ProductoDto) = carritoRepository.agregar(producto)
-    private data class Filtro(
-        val categoriaId: Int? = null,
-        val busqueda: String = "",
-        val recarga: Int = 0
-    )
-
-    private val filtro = MutableStateFlow(Filtro())
+    // El catálogo completo, tal como vino del servidor. La lista que ve la
+    // pantalla sale de filtrar esta, sin volver a pedir nada.
+    private var todos: List<ProductoDto> = emptyList()
 
     private val _estado = MutableStateFlow(CatalogoUiState())
     val estado: StateFlow<CatalogoUiState> = _estado.asStateFlow()
 
+    val idsEnCarrito: StateFlow<Set<Int>> = carritoRepository.items
+        .map { lista -> lista.map { it.producto.id }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     init {
         cargarCategorias()
-        observarFiltro()
+        cargarProductos()
+    }
+
+    fun cambiarBusqueda(valor: String) {
+        _estado.update { it.copy(busqueda = valor) }
+        aplicarFiltros()
+    }
+
+    fun seleccionarCategoria(categoriaId: Int?) {
+        _estado.update { it.copy(categoriaSeleccionada = categoriaId) }
+        aplicarFiltros()
+    }
+
+    fun recargar() {
+        _estado.update { it.copy(refrescando = true) }
+        cargarProductos()
+    }
+
+    fun agregar(producto: ProductoDto) = carritoRepository.agregar(producto)
+
+    fun limpiarError() {
+        _estado.update { it.copy(error = null) }
     }
 
     private fun cargarCategorias() {
@@ -68,50 +80,41 @@ class CatalogoViewModel @Inject constructor(
         }
     }
 
-    @OptIn(FlowPreview::class)
-    private fun observarFiltro() {
+    private fun cargarProductos() {
         viewModelScope.launch {
-            filtro
-                .debounce(300)
-                .distinctUntilChanged()
-                .collectLatest { actual ->
-                    _estado.update { it.copy(error = null) }
-                    try {
-                        val productos = catalogoApi.productos(
-                            categoriaId = actual.categoriaId,
-                            buscar = actual.busqueda.trim().ifBlank { null }
-                        )
-                        _estado.update {
-                            it.copy(productos = productos, cargandoInicial = false, refrescando = false)
-                        }
-                    } catch (e: Exception) {
-                        _estado.update {
-                            it.copy(
-                                cargandoInicial = false,
-                                refrescando = false,
-                                error = e.mensajeApi(json, "No se pudieron cargar los productos.")
-                            )
-                        }
-                    }
+            try {
+                todos = catalogoApi.productos()
+                _estado.update {
+                    it.copy(cargandoInicial = false, refrescando = false, error = null)
                 }
+                aplicarFiltros()
+            } catch (e: Exception) {
+                _estado.update {
+                    it.copy(
+                        cargandoInicial = false,
+                        refrescando = false,
+                        error = e.mensajeApi(json, "No se pudieron cargar los productos.")
+                    )
+                }
+            }
         }
     }
 
-    fun cambiarBusqueda(valor: String) {
-        _estado.update { it.copy(busqueda = valor) }
-        filtro.update { it.copy(busqueda = valor) }
-    }
+    // Filtra en memoria: sin red, sin debounce y sin esperas.
+    private fun aplicarFiltros() {
+        val actual = _estado.value
+        val texto = actual.busqueda.trim()
 
-    fun seleccionarCategoria(categoriaId: Int?) {
-        _estado.update { it.copy(categoriaSeleccionada = categoriaId) }
-        filtro.update { it.copy(categoriaId = categoriaId) }
-    }
+        val filtrados = todos.filter { producto ->
+            val coincideCategoria = actual.categoriaSeleccionada == null ||
+                    producto.categoriaId == actual.categoriaSeleccionada
 
-    fun recargar() {
-        filtro.update { it.copy(recarga = it.recarga + 1) }
-    }
+            val coincideTexto = texto.isBlank() ||
+                    producto.nombre.contains(texto, ignoreCase = true)
 
-    fun limpiarError() {
-        _estado.update { it.copy(error = null) }
+            coincideCategoria && coincideTexto
+        }
+
+        _estado.update { it.copy(productos = filtrados) }
     }
 }

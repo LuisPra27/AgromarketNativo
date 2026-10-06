@@ -39,13 +39,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import ec.uleam.fcvt.agromarket.data.remote.dto.ProductoDto
+import ec.uleam.fcvt.agromarket.ui.components.ImagenProducto
 import ec.uleam.fcvt.agromarket.util.aDinero
-import ec.uleam.fcvt.agromarket.util.urlArchivo
 import java.math.RoundingMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -129,7 +133,15 @@ fun CatalogoScreen(viewModel: CatalogoViewModel = hiltViewModel()) {
                         TarjetaProducto(
                             producto = producto,
                             enCarrito = producto.id in idsEnCarrito,
-                            onAgregar = { viewModel.agregar(producto) }
+                            onAgregar = { viewModel.agregar(producto) },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = tween(durationMillis = 250),
+                                placementSpec = spring(
+                                    stiffness = Spring.StiffnessMediumLow,
+                                    visibilityThreshold = IntOffset.VisibilityThreshold
+                                ),
+                                fadeOutSpec = tween(durationMillis = 200)
+                            )
                         )
                     }
                 }
@@ -139,33 +151,23 @@ fun CatalogoScreen(viewModel: CatalogoViewModel = hiltViewModel()) {
 }
 
 @Composable
-private fun TarjetaProducto(producto: ProductoDto, enCarrito: Boolean, onAgregar: () -> Unit) {
+private fun TarjetaProducto(
+    producto: ProductoDto,
+    enCarrito: Boolean,
+    onAgregar: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row {
-            val url = urlArchivo(producto.imagenUrl)
-            if (url != null) {
-                AsyncImage(
-                    model = url,
-                    contentDescription = producto.nombre,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(100.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier.size(100.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Sin foto",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            ImagenProducto(
+                imagenUrl = producto.imagenUrl,
+                descripcion = producto.nombre,
+                modifier = Modifier.size(100.dp)
+            )
 
             Column(
                 modifier = Modifier

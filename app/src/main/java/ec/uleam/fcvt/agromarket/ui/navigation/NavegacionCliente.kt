@@ -35,11 +35,14 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import ec.uleam.fcvt.agromarket.ui.client.CarritoScreen
 import ec.uleam.fcvt.agromarket.ui.client.CarritoViewModel
 import ec.uleam.fcvt.agromarket.ui.client.CatalogoScreen
 import ec.uleam.fcvt.agromarket.ui.client.CheckoutScreen
 import ec.uleam.fcvt.agromarket.ui.client.MisPedidosScreen
+import ec.uleam.fcvt.agromarket.ui.client.PerfilScreen
+import ec.uleam.fcvt.agromarket.ui.client.SeguimientoPedidoScreen
 import kotlin.reflect.KClass
 
 private data class Pestania(
@@ -130,8 +133,19 @@ fun NavegacionCliente(onCerrarSesion: () -> Unit) {
                     onAbrirPedido = { pedidoId -> navController.navigate(SeguimientoPedido(pedidoId)) }
                 )
             }
-            composable<SeguimientoPedido> { EnConstruccion("Seguimiento del pedido") }
-            composable<Perfil> { EnConstruccion("Perfil", onCerrarSesion) }
+            composable<SeguimientoPedido> { entrada ->
+                val ruta = entrada.toRoute<SeguimientoPedido>()
+                SeguimientoPedidoScreen(
+                    pedidoId = ruta.pedidoId,
+                    onAtras = { navController.popBackStack() }
+                )
+            }
+            composable<Perfil> {
+                PerfilScreen(
+                    onCerrarSesion = onCerrarSesion,
+                    onIrARepartidor = { /* modo repartidor: sección 7 */ }
+                )
+            }
         }
     }
 }
