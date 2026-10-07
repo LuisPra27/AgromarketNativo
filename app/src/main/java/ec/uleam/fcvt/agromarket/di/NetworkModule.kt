@@ -9,6 +9,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import ec.uleam.fcvt.agromarket.data.remote.CatalogoApi
 import ec.uleam.fcvt.agromarket.data.remote.PedidoApi
+import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -67,4 +68,9 @@ object NetworkModule {
     @Provides
     @Singleton
     fun proveerPedidoApi(retrofit: Retrofit): PedidoApi = retrofit.create(PedidoApi::class.java)
+
+    @Provides
+    @Singleton
+    fun proveerRepartidorApi(retrofit: Retrofit): RepartidorApi =
+        retrofit.create(RepartidorApi::class.java)
 }

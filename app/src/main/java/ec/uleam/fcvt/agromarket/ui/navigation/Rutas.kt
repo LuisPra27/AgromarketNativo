@@ -19,3 +19,15 @@ data object Checkout
 
 @Serializable
 data class SeguimientoPedido(val pedidoId: Int)
+
+@Serializable
+data object ViajesDisponibles
+
+@Serializable
+data object ViajeActual
+
+@Serializable
+data object EscanerQr
+
+@Serializable
+data object Billetera

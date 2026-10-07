@@ -50,7 +50,8 @@ private const val ANCHO_DECODIFICADO = 2400
 fun MapaCampus(
     pinX: Float?,
     pinY: Float?,
-    onPinCambiado: (Float, Float) -> Unit,
+    // null = solo lectura: se ve el pin y se puede hacer zoom, pero no se mueve.
+    onPinCambiado: ((Float, Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var escala by remember { mutableFloatStateOf(1f) }
@@ -83,22 +84,28 @@ fun MapaCampus(
                     )
                 }
             }
-            .pointerInput(tamanio, escala, desplazamiento) {
-                detectTapGestures { punto ->
-                    if (tamanio.width == 0 || tamanio.height == 0) return@detectTapGestures
+            .then(
+                if (onPinCambiado == null) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(tamanio, escala, desplazamiento) {
+                        detectTapGestures { punto ->
+                            if (tamanio.width == 0 || tamanio.height == 0) return@detectTapGestures
 
-                    val centro = Offset(tamanio.width / 2f, tamanio.height / 2f)
-                    val enContenido = (punto - centro - desplazamiento) / escala + centro
+                            val centro = Offset(tamanio.width / 2f, tamanio.height / 2f)
+                            val enContenido = (punto - centro - desplazamiento) / escala + centro
 
-                    val x = (enContenido.x / tamanio.width * 100f).coerceIn(0f, 100f)
-                    val y = (enContenido.y / tamanio.height * 100f).coerceIn(0f, 100f)
+                            val x = (enContenido.x / tamanio.width * 100f).coerceIn(0f, 100f)
+                            val y = (enContenido.y / tamanio.height * 100f).coerceIn(0f, 100f)
 
-                    onPinCambiado(
-                        (x * 10f).roundToInt() / 10f,
-                        (y * 10f).roundToInt() / 10f
-                    )
+                            onPinCambiado(
+                                (x * 10f).roundToInt() / 10f,
+                                (y * 10f).roundToInt() / 10f
+                            )
+                        }
+                    }
                 }
-            }
+            )
     ) {
         AsyncImage(
             model = peticionMapa,

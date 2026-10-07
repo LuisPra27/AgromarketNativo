@@ -35,6 +35,7 @@ data class PedidoDto(
     @SerialName("motivo_cancelacion") val motivoCancelacion: String? = null,
     @SerialName("created_at") val creadoEn: String? = null,
     val detalles: List<DetallePedidoDto> = emptyList(),
+    val cliente: UsuarioDto? = null,
     val repartidor: UsuarioDto? = null
 )
 
@@ -46,7 +47,10 @@ data class ConfiguracionesPublicasDto(
     @SerialName("cuenta_titular") val titular: String? = null,
     @SerialName("cuenta_cedula") val cedulaTitular: String? = null,
     @Serializable(with = FlexibleBigDecimalNullableSerializer::class)
-    @SerialName("costo_delivery") val costoDelivery: BigDecimal? = null
+    @SerialName("costo_delivery") val costoDelivery: BigDecimal? = null,
+    @Serializable(with = FlexibleBigDecimalNullableSerializer::class)
+    @SerialName("incentivo_repartidor") val incentivoRepartidor: BigDecimal? = null
+
 )
 
 @Serializable

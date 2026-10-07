@@ -2,6 +2,7 @@ package ec.uleam.fcvt.agromarket
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -25,8 +29,10 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import ec.uleam.fcvt.agromarket.data.remote.dto.EstadoRepartidor
 import ec.uleam.fcvt.agromarket.data.session.EstadoSesion
 import ec.uleam.fcvt.agromarket.ui.SesionViewModel
+import ec.uleam.fcvt.agromarket.ui.courier.NavegacionRepartidor
 import ec.uleam.fcvt.agromarket.ui.auth.LoginScreen
 import ec.uleam.fcvt.agromarket.ui.auth.CompletarPerfilScreen
 import ec.uleam.fcvt.agromarket.ui.navigation.NavegacionCliente
@@ -61,9 +67,21 @@ private fun Raiz(viewModel: SesionViewModel = hiltViewModel()) {
             nombreCompleto = actual.usuario.nombreCompleto
         )
 
-        is EstadoSesion.Activa -> NavegacionCliente(
-            onCerrarSesion = viewModel::cerrarSesion
-        )
+        is EstadoSesion.Activa -> {
+            var enModoRepartidor by rememberSaveable { mutableStateOf(false) }
+            val esRepartidor = actual.usuario.estadoRepartidor == EstadoRepartidor.APROBADO
+
+            if (enModoRepartidor && esRepartidor) {
+                // El botón Atrás del sistema sale del modo, no de la app.
+                BackHandler { enModoRepartidor = false }
+                NavegacionRepartidor(onSalir = { enModoRepartidor = false })
+            } else {
+                NavegacionCliente(
+                    onCerrarSesion = viewModel::cerrarSesion,
+                    onIrARepartidor = { enModoRepartidor = true }
+                )
+            }
+        }
     }
 }
 

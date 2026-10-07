@@ -60,7 +60,10 @@ private val pestanias = listOf(
 )
 
 @Composable
-fun NavegacionCliente(onCerrarSesion: () -> Unit) {
+fun NavegacionCliente(
+    onCerrarSesion: () -> Unit,
+    onIrARepartidor: () -> Unit
+) {
 
     val navController = rememberNavController()
     val entrada by navController.currentBackStackEntryAsState()
@@ -143,7 +146,7 @@ fun NavegacionCliente(onCerrarSesion: () -> Unit) {
             composable<Perfil> {
                 PerfilScreen(
                     onCerrarSesion = onCerrarSesion,
-                    onIrARepartidor = { /* modo repartidor: sección 7 */ }
+                    onIrARepartidor = onIrARepartidor
                 )
             }
         }
