@@ -17,7 +17,16 @@ Al final, este repositorio se unirá al repositorio principal con
    Si falta, el build falla a propósito. La IP es la IPv4 del adaptador **Wi-Fi** (`ipconfig`), no la
    de un adaptador virtual.
 
-2. Backend levantado desde el repositorio principal: `./scripts/dev.ps1 start`.
+2. Backend levantado. El backend vive en este mismo repo, en `backend/`:
+
+   ```powershell
+   ./scripts/docker.ps1 up        # Postgres
+   ./scripts/backend.ps1 start    # Laravel en el 8000
+   ./scripts/backend.ps1 reverb   # WebSockets en el 8080
+   ```
+
+   O más cómodo, el acceso directo **Iniciar Agromarket** de `D:\Servidores\Agromarket`, que
+   además abre Docker Desktop si hace falta.
 
 3. Desde Android Studio, o en PowerShell:
 

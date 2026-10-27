@@ -27,11 +27,16 @@ Compilar sin Android Studio, desde `D:\Agromarket` en PowerShell:
 $env:JAVA_HOME = "D:\Android Studio\jbr"; .\gradlew :app:assembleDebug
 ```
 
-Levantar el backend, en el repo viejo:
+Levantar el backend, que vive en `backend/` de este mismo repo:
 
 ```powershell
-./scripts/dev.ps1 start
+./scripts/docker.ps1 up        # Postgres
+./scripts/backend.ps1 start    # Laravel en el 8000
+./scripts/backend.ps1 reverb   # WebSockets en el 8080
 ```
+
+O el acceso directo **Iniciar Agromarket** de `D:\Servidores\Agromarket`, que hace los tres
+pasos y abre Docker Desktop si está cerrado.
 
 Consultar la versión de una librería, sin inventarla:
 
