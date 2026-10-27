@@ -3,6 +3,8 @@ package ec.uleam.fcvt.agromarket.ui.courier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import ec.uleam.fcvt.agromarket.data.realtime.EventoRealtime
+import ec.uleam.fcvt.agromarket.data.realtime.RealtimeClient
 import ec.uleam.fcvt.agromarket.data.remote.PedidoApi
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
@@ -31,6 +33,7 @@ data class TableroUiState(
 class TableroViewModel @Inject constructor(
     private val repartidorApi: RepartidorApi,
     private val pedidoApi: PedidoApi,
+    private val realtimeClient: RealtimeClient,
     private val json: Json
 ) : ViewModel() {
 
@@ -43,6 +46,21 @@ class TableroViewModel @Inject constructor(
                 .getOrNull()
                 ?.incentivoRepartidor
             _estado.update { it.copy(incentivo = incentivo) }
+        }
+
+        // Tiempo real: el evento solo dice "mira otra vez", no trae la lista.
+        // Recargar desde la API es mas simple y no deja la pantalla
+        // desincronizada si se perdio algun evento mientras no habia red.
+        // Si ya hay un viaje en curso no se recarga: el backend no dejaria
+        // aceptar otro y la lista de disponibles no se muestra.
+        viewModelScope.launch {
+            realtimeClient.eventos.collect { evento ->
+                if (evento is EventoRealtime.PedidoListoParaDelivery &&
+                    _estado.value.viajeActivo == null
+                ) {
+                    cargar()
+                }
+            }
         }
     }
 

@@ -5,10 +5,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import ec.uleam.fcvt.agromarket.data.carrito.CarritoRepository
+import ec.uleam.fcvt.agromarket.data.push.PushTokenRepository
+import ec.uleam.fcvt.agromarket.data.realtime.EventoRealtime
+import ec.uleam.fcvt.agromarket.data.realtime.RealtimeClient
 import ec.uleam.fcvt.agromarket.data.remote.AuthApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioDto
 import dagger.hilt.android.qualifiers.ApplicationContext
-import ec.uleam.fcvt.agromarket.data.push.PushTokenRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,7 +35,8 @@ class SessionRepository @Inject constructor(
     private val sessionEvents: SessionEvents,
     private val authApi: AuthApi,
     private val carritoRepository: CarritoRepository,
-    private val pushTokenRepository: PushTokenRepository
+    private val pushTokenRepository: PushTokenRepository,
+    private val realtimeClient: RealtimeClient
 ) {
 
     private val claveToken = stringPreferencesKey("token")
@@ -58,7 +61,30 @@ class SessionRepository @Inject constructor(
             estado
                 .map { (it as? EstadoSesion.Activa)?.usuario?.id }
                 .distinctUntilChanged()
-                .collect { id -> if (id != null) pushTokenRepository.registrar(id) }
+                .collect { id ->
+                    if (id != null) {
+                        pushTokenRepository.registrar(id)
+                        // El WebSocket vive mientras hay sesion: necesita el id
+                        // para suscribirse al canal privado usuario.{id}.
+                        realtimeClient.conectar(id)
+                    } else {
+                        realtimeClient.desconectar()
+                    }
+                }
+        }
+        // Cuando el admin resuelve la postulacion, el usuario en memoria se
+        // queda viejo: su estado_repartidor es lo que decide si existe el modo
+        // repartidor. Refrescarlo hace que el Perfil y el acceso al modo
+        // cambien sin que el usuario toque nada.
+        alcance.launch {
+            realtimeClient.eventos.collect { evento ->
+                when (evento) {
+                    EventoRealtime.RepartidorAprobado,
+                    EventoRealtime.RepartidorRechazado -> refrescarUsuario()
+                    // Los pedidos listos los escucha el Tablero, no la sesion.
+                    is EventoRealtime.PedidoListoParaDelivery -> Unit
+                }
+            }
         }
     }
 

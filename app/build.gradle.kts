@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 val localProps = Properties().apply {
@@ -6,6 +7,20 @@ val localProps = Properties().apply {
 }
 val apiHost: String = localProps.getProperty("API_HOST")?.trimEnd('/')
     ?: error("Falta API_HOST en local.properties (ej: API_HOST=http://192.168.1.50:8000)")
+
+// El host del WebSocket se DERIVA de API_HOST en vez de ser otra propiedad.
+// En el Expo eran dos variables independientes (EXPO_PUBLIC_API_URL y
+// EXPO_PUBLIC_WS_HOST) y se desincronizaban: el tiempo real apuntaba a una IP
+// vieja y fallaba en silencio. Aqui es imposible que no coincidan.
+// Ojo: no se puede escribir java.net.URI aqui, porque en el Kotlin DSL "java"
+// resuelve a la extension del plugin Java, no al paquete; de ahi el import.
+val wsHost: String = URI(apiHost).host
+    ?: error("API_HOST no tiene un host valido: $apiHost")
+
+// Reverb escucha en 8080 (ver scripts/backend.ps1 reverb). La clave es publica:
+// el secreto solo lo usa el servidor para firmar la autorizacion de canales.
+val wsPort: String = localProps.getProperty("WS_PORT") ?: "8080"
+val wsKey: String = localProps.getProperty("WS_KEY") ?: "agromarket-key"
 
 plugins {
     alias(libs.plugins.android.application)
@@ -30,6 +45,9 @@ android {
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API_HOST", "\"$apiHost\"")
+        buildConfigField("String", "WS_HOST", "\"$wsHost\"")
+        buildConfigField("int", "WS_PORT", wsPort)
+        buildConfigField("String", "WS_KEY", "\"$wsKey\"")
     }
 
     buildTypes {
@@ -117,4 +135,7 @@ dependencies {
     // Notificaciones push (FCM)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+
+    // Tiempo real (Reverb habla el protocolo Pusher)
+    implementation(libs.pusher.java.client)
 }

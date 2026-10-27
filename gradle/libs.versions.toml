@@ -25,6 +25,7 @@ camerax = "1.6.2"
 mlkitBarcode = "17.3.0"
 work = "2.12.0"
 androidxHilt = "1.4.0"
+pusher = "2.4.4"
 googleServices = "4.5.0"
 firebaseBom = "35.0.0"
 
@@ -71,6 +72,7 @@ androidx-hilt-work = { group = "androidx.hilt", name = "hilt-work", version.ref 
 androidx-hilt-compiler = { group = "androidx.hilt", name = "hilt-compiler", version.ref = "androidxHilt" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
 firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
+pusher-java-client = { group = "com.pusher", name = "pusher-java-client", version.ref = "pusher" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

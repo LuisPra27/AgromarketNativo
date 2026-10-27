@@ -34,7 +34,17 @@ El tráfico http sin cifrar está permitido **solo en debug** (`app/src/debug/An
 
 ## Seguridad a verificar antes de la entrega
 
-Pendientes conocidos, ninguno bloquea el desarrollo pero los tres muerden al final:
+Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
+
+0. **El canal `repartidores` es público.** En `routes/channels.php` está declarado con autorización
+   (`estado_repartidor === 'aprobado'`), pero `PedidoListoParaDelivery` lo emite con `Channel(...)`,
+   que en el protocolo de Pusher es un canal **público**: los canales públicos no se autorizan, así
+   que ese callback **nunca se ejecuta**. Cualquiera que conozca la clave pública de Reverb puede
+   escuchar los avisos de pedido listo (id, estado, método de entrega y total). Aceptable en el MVP
+   porque no hay datos personales, pero el arreglo es de una línea: cambiarlo a
+   `PrivateChannel('repartidores')`, que entonces sí pasa por el callback. El cliente Android
+   tendría que suscribirse como `private-repartidores`.
+
 
 1. **Validación de dominio en el backend.** `AuthController::microsoft` acepta el correo que
    devuelva Microsoft Graph sin comprobar el dominio, así que hoy **cualquier cuenta Microsoft**
