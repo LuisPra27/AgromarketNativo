@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Agromarket</string>
+
+    <!-- El id tambien lo lee el manifest (default_notification_channel_id). -->
+    <string name="canal_pedidos_id" translatable="false">pedidos</string>
+    <string name="canal_pedidos_nombre">Pedidos</string>
+    <string name="canal_pedidos_descripcion">Avisos sobre el estado de tus pedidos y viajes.</string>
 </resources>

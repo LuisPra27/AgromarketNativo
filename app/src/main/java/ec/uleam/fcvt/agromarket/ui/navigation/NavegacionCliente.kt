@@ -21,6 +21,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import ec.uleam.fcvt.agromarket.data.push.DestinoPush
 import ec.uleam.fcvt.agromarket.ui.client.CarritoScreen
 import ec.uleam.fcvt.agromarket.ui.client.CarritoViewModel
 import ec.uleam.fcvt.agromarket.ui.client.CatalogoScreen
@@ -62,10 +64,38 @@ private val pestanias = listOf(
 @Composable
 fun NavegacionCliente(
     onCerrarSesion: () -> Unit,
-    onIrARepartidor: () -> Unit
+    onIrARepartidor: () -> Unit,
+    destinoPush: DestinoPush? = null,
+    onDestinoConsumido: () -> Unit = {}
 ) {
 
     val navController = rememberNavController()
+
+    LaunchedEffect(destinoPush) {
+        when (destinoPush) {
+            is DestinoPush.Pedido -> {
+                // Dos saltos: primero la pestaña Mis pedidos, luego el
+                // seguimiento encima. Asi el boton Atras deja al usuario en
+                // su lista de pedidos y no en el Catalogo.
+                navController.navigate(MisPedidos) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                navController.navigate(SeguimientoPedido(destinoPush.pedidoId))
+            }
+
+            DestinoPush.PerfilUsuario -> navController.navigate(Perfil) {
+                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+
+            // null, o un destino del modo repartidor que aqui no toca.
+            else -> return@LaunchedEffect
+        }
+        onDestinoConsumido()
+    }
     val entrada by navController.currentBackStackEntryAsState()
     val destinoActual = entrada?.destination
     val carritoViewModel: CarritoViewModel = hiltViewModel()

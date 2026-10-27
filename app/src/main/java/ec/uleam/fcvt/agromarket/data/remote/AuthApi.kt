@@ -6,6 +6,7 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.LoginResponse
 import ec.uleam.fcvt.agromarket.data.remote.dto.MensajeDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MicrosoftLoginRequest
 import ec.uleam.fcvt.agromarket.data.remote.dto.PostularRepartidorRequest
+import ec.uleam.fcvt.agromarket.data.remote.dto.PushTokenRequest
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -31,7 +32,9 @@ interface AuthApi {
 
     @GET("facultades")
     suspend fun facultades(): List<String>
-
     @POST("auth/postular-repartidor")
     suspend fun postularRepartidor(@Body request: PostularRepartidorRequest): UsuarioResponse
+
+    @POST("auth/push-token")
+    suspend fun registrarPushToken(@Body request: PushTokenRequest): MensajeDto
 }

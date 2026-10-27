@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import ec.uleam.fcvt.agromarket.R
+import ec.uleam.fcvt.agromarket.data.push.DestinoPush
 import ec.uleam.fcvt.agromarket.ui.navigation.Billetera
 import ec.uleam.fcvt.agromarket.ui.navigation.EscanerQr
 import ec.uleam.fcvt.agromarket.ui.navigation.ViajeActual
@@ -63,9 +65,27 @@ private fun iconoDe(pestania: PestaniaRepartidor): Painter = when (pestania.clas
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NavegacionRepartidor(onSalir: () -> Unit) {
+fun NavegacionRepartidor(
+    onSalir: () -> Unit,
+    destinoPush: DestinoPush? = null,
+    onDestinoConsumido: () -> Unit = {}
+) {
 
     val navController = rememberNavController()
+
+    LaunchedEffect(destinoPush) {
+        val ruta: Any = when (destinoPush) {
+            DestinoPush.ViajesRepartidor -> ViajesDisponibles
+            DestinoPush.BilleteraRepartidor -> Billetera
+            else -> return@LaunchedEffect
+        }
+        navController.navigate(ruta) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+        onDestinoConsumido()
+    }
     val entrada by navController.currentBackStackEntryAsState()
     val destinoActual = entrada?.destination
 

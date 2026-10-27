@@ -8,13 +8,16 @@ import ec.uleam.fcvt.agromarket.data.carrito.CarritoRepository
 import ec.uleam.fcvt.agromarket.data.remote.AuthApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioDto
 import dagger.hilt.android.qualifiers.ApplicationContext
+import ec.uleam.fcvt.agromarket.data.push.PushTokenRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import javax.inject.Inject
@@ -29,7 +32,8 @@ class SessionRepository @Inject constructor(
     private val tokenHolder: TokenHolder,
     private val sessionEvents: SessionEvents,
     private val authApi: AuthApi,
-    private val carritoRepository: CarritoRepository
+    private val carritoRepository: CarritoRepository,
+    private val pushTokenRepository: PushTokenRepository
 ) {
 
     private val claveToken = stringPreferencesKey("token")
@@ -44,6 +48,17 @@ class SessionRepository @Inject constructor(
         alcance.launch { cargarSesion() }
         alcance.launch {
             sessionEvents.sesionExpirada.collect { limpiarLocal() }
+        }
+        // Equivale al registro de push que el Expo hacia desde AuthContext.
+        // Aqui y no en la UI: asi tambien se registra cuando la app arranca
+        // con una sesion ya guardada, sin que ninguna pantalla intervenga.
+        // distinctUntilChanged sobre el id evita remandarlo en cada
+        // actualizarUsuario (refrescar perfil, postular a repartidor...).
+        alcance.launch {
+            estado
+                .map { (it as? EstadoSesion.Activa)?.usuario?.id }
+                .distinctUntilChanged()
+                .collect { id -> if (id != null) pushTokenRepository.registrar(id) }
         }
     }
 
@@ -87,11 +102,17 @@ class SessionRepository @Inject constructor(
             .getOrNull()
 
     suspend fun cerrarSesion() {
+        // Este orden importa y es el que el Expo hacia mal: primero soltar el
+        // token push (el Bearer todavia vale), despues logout, al final
+        // limpiar local. Al reves, el servidor seguiria mandando avisos de
+        // este usuario a este telefono.
+        pushTokenRepository.limpiarEnServidor()
         runCatching { authApi.logout() }
         limpiarLocal()
     }
 
     private suspend fun limpiarLocal() {
+        pushTokenRepository.olvidarLocal()
         carritoRepository.vaciar()
         tokenHolder.actualizar(null)
         context.dataStore.edit { it.clear() }

@@ -56,3 +56,13 @@ data class UsuarioResponse(
 data class PostularRepartidorRequest(
     val facultad: String
 )
+
+// La clave sigue siendo expo_push_token porque es el nombre de la columna en
+// la BD y de lo que valida el backend. Renombrarla exigiria migracion y tocar
+// Usuario.php, tres Resource de Filament y el servicio de envio: ningun
+// beneficio funcional. Lo que viaja dentro ya es un token de FCM.
+// Nullable porque limpiar al cerrar sesion manda null.
+@Serializable
+data class PushTokenRequest(
+    @SerialName("expo_push_token") val token: String?
+)
