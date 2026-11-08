@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
+import ec.uleam.fcvt.agromarket.data.remote.viajeActualONulo
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.util.mensajeApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,7 +45,7 @@ class ViajeActualViewModel @Inject constructor(
     fun cargar() {
         viewModelScope.launch {
             try {
-                val pedido = repartidorApi.viajeActual()
+                val pedido = repartidorApi.viajeActualONulo()
                 _estado.update {
                     it.copy(
                         pedido = pedido,

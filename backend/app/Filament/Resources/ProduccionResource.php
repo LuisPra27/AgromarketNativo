@@ -14,6 +14,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use App\Events\PedidoListoParaDelivery;
+use App\Support\Eventos;
 
 class ProduccionResource extends Resource
 {
@@ -147,18 +148,14 @@ class ProduccionResource extends Resource
                     ->action(function (Pedido $record) {
                         $record->update(['estado' => 'listo_para_delivery']);
 
-                        // Disparar evento WebSocket a todos los repartidores
-                        try {
-                            broadcast(new \App\Events\PedidoListoParaDelivery($record))->toOthers();
-                        } catch (\Throwable $e) {
-                            \Illuminate\Support\Facades\Log::warning('No se pudo emitir el evento pedido.listo: '.$e->getMessage());
-                        }
+                        // Aviso a los repartidores de que hay un pedido listo
+                        Eventos::emitirAOtros(new PedidoListoParaDelivery($record));
 
                         // Notificar por push solo si es delivery (retiro no necesita repartidor)
                         if ($record->metodo_entrega === 'delivery') {
                             $tokens = Usuario::where('estado_repartidor', 'aprobado')
-                                ->whereNotNull('expo_push_token')
-                                ->pluck('expo_push_token')
+                                ->whereNotNull('fcm_token')
+                                ->pluck('fcm_token')
                                 ->toArray();
 
                             FcmPushService::enviar(

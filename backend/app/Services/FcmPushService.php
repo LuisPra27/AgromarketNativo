@@ -97,7 +97,7 @@ class FcmPushService
             // El usuario desinstalo la app o el token caduco. Borrarlo evita
             // reintentar para siempre contra un dispositivo que ya no existe.
             if (in_array($motivo, ['UNREGISTERED', 'NOT_FOUND'], true)) {
-                Usuario::where('expo_push_token', $token)->update(['expo_push_token' => null]);
+                Usuario::where('fcm_token', $token)->update(['fcm_token' => null]);
                 Log::info('FCM: token muerto, se borra de usuarios');
 
                 return;

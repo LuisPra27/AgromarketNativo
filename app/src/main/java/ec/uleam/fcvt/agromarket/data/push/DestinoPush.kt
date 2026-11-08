@@ -26,9 +26,10 @@ sealed interface DestinoPush {
     }
 }
 
-// Los siete "tipo" que manda el backend hoy (ver ExpoPushService::enviar en
-// PedidoAprobacionService, PedidoController, ProduccionResource y
-// UsuarioResource). Un tipo nuevo o desconocido devuelve null: la
+// Los siete "tipo" que manda el backend hoy. El que los envia es
+// FcmPushService::enviar, llamado desde PedidoAprobacionService,
+// PedidoController, ProduccionResource y UsuarioResource.
+// Un tipo nuevo o desconocido devuelve null: la
 // notificacion se ve, y el toque simplemente abre la app donde estaba.
 fun destinoDesdeIntent(intent: Intent?): DestinoPush? {
     val tipo = intent?.getStringExtra(AgromarketMessagingService.EXTRA_TIPO) ?: return null

@@ -23,7 +23,6 @@ class NavigationBadges extends Component
             'echo:admin.pedidos,pedido.aprobado' => 'actualizarContadores',
             'echo:admin.pedidos,pedido.rechazado' => 'actualizarContadores',
             'echo:admin.pedidos,pedido.listo_para_delivery' => 'actualizarContadores',
-            'echo:admin.pedidos,pedido.asignado_delivery' => 'actualizarContadores',
             'echo:admin.pedidos,pedido.aceptado_repartidor' => 'actualizarContadores',
             'echo:admin.pedidos,pedido.entregado' => 'actualizarContadores',
         ];

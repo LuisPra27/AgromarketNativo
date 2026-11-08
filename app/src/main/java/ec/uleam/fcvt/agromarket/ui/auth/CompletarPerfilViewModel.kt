@@ -53,7 +53,7 @@ class CompletarPerfilViewModel @Inject constructor(
                 val respuesta = authApi.completarPerfil(
                     CompletarPerfilRequest(cedula = actual.cedula, telefono = actual.telefono)
                 )
-                sessionRepository.actualizarUsuario(respuesta.usuario)
+                sessionRepository.actualizarUsuario(respuesta)
             } catch (e: Exception) {
                 _estado.update {
                     it.copy(cargando = false, error = e.mensajeApi(json, "No se pudo guardar la información."))

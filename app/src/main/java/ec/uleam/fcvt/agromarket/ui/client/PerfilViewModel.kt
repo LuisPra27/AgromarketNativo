@@ -81,7 +81,7 @@ class PerfilViewModel @Inject constructor(
             _estado.update { it.copy(postulando = true, error = null) }
             try {
                 val respuesta = authApi.postularRepartidor(PostularRepartidorRequest(facultad))
-                sessionRepository.actualizarUsuario(respuesta.usuario)
+                sessionRepository.actualizarUsuario(respuesta)
                 _estado.update {
                     it.copy(
                         postulando = false,

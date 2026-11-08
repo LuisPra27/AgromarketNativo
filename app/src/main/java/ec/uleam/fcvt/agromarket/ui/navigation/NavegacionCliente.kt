@@ -145,8 +145,16 @@ fun NavegacionCliente(
                 CheckoutScreen(
                     onAtras = { navController.popBackStack() },
                     onPedidoCreado = {
+                        // SIN saveState a proposito. Aqui la pila es
+                        // Catalogo -> Carrito -> Checkout, y saveState guardaba
+                        // esa pila entera; despues, al tocar la pestania
+                        // Carrito (que navega con restoreState), Navigation la
+                        // restauraba y volvia a poner CHECKOUT encima. O sea
+                        // que el Carrito llevaba a Checkout. Ademas el carrito
+                        // se vacia al crear el pedido, asi que no hay estado
+                        // que valga la pena conservar.
                         navController.navigate(MisPedidos) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            popUpTo(navController.graph.findStartDestination().id)
                             launchSingleTop = true
                         }
                     }

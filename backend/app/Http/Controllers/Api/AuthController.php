@@ -119,9 +119,10 @@ class AuthController extends Controller
             'telefono' => $request->telefono,
         ]);
 
-        return response()->json([
-            'usuario' => $usuario->fresh(),
-        ]);
+        // Devuelve el usuario PELADO, igual que auth/me. Antes iba envuelto en
+        // {usuario} y auth/me no, así que el cliente arrastraba dos DTO para el
+        // mismo objeto sin ninguna razón: se escribieron en momentos distintos.
+        return response()->json($usuario->fresh());
     }
 
     public function register(Request $request): JsonResponse
@@ -159,7 +160,7 @@ class AuthController extends Controller
                 $request->validate([
                     'correo' => 'required|email',
                     'clave'  => 'required|string',
-                    'expo_push_token' => 'nullable|string', // token push opcional
+                    'fcm_token' => 'nullable|string', // token push opcional
                 ]);
 
                 $usuario = Usuario::where('correo', $request->correo)->first();
@@ -171,8 +172,8 @@ class AuthController extends Controller
                 }
 
                 // Actualizar token push si viene del cliente
-                if ($request->filled('expo_push_token')) {
-                    $usuario->update(['expo_push_token' => $request->expo_push_token]);
+                if ($request->filled('fcm_token')) {
+                    $usuario->update(['fcm_token' => $request->fcm_token]);
                 }
 
                 $token = $usuario->createToken('mobile')->plainTextToken;
@@ -185,7 +186,7 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->update(['expo_push_token' => null]);
+        $request->user()->update(['fcm_token' => null]);
         $request->user()->currentAccessToken()->delete();
 
         return response()->json(['message' => 'Sesión cerrada correctamente.']);
@@ -198,17 +199,16 @@ class AuthController extends Controller
 
     public function updatePushToken(Request $request): JsonResponse
     {
-        // nullable, no required: el cliente manda null al cerrar sesion para
-        // soltar el dispositivo. Con 'required' eso devolvia 422 SIEMPRE, y el
-        // Expo se lo tragaba con un console.warn. El nombre del campo sigue
-        // siendo expo_push_token porque es el de la columna; lo que viaja
-        // dentro ya es un token de FCM.
+        // nullable, no required: el cliente manda null al cerrar sesión para
+        // soltar el dispositivo, y con 'required' eso devolvía 422 siempre.
+        // El campo se llamaba expo_push_token hasta la migración a FCM; se
+        // renombró porque guardaba tokens de Firebase desde entonces.
         $request->validate([
-            'expo_push_token' => 'nullable|string',
+            'fcm_token' => 'nullable|string',
         ]);
 
         $request->user()->update([
-            'expo_push_token' => $request->expo_push_token,
+            'fcm_token' => $request->fcm_token,
         ]);
 
         return response()->json(['message' => 'Token registrado correctamente.']);
@@ -257,10 +257,9 @@ class AuthController extends Controller
             'estado_repartidor' => 'pendiente',
         ]);
 
-        return response()->json([
-            'message' => 'Postulación enviada correctamente.',
-            'usuario' => $usuario->fresh(),
-        ]);
+        // Pelado, como auth/me y completar-perfil. El 'message' que iba aquí lo
+        // ignoraba el cliente, que pone su propio texto en pantalla.
+        return response()->json($usuario->fresh());
     }
 
     public function misLiquidaciones(Request $request): JsonResponse

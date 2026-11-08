@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Events\PedidoAprobado;
+use App\Support\Eventos;
 use App\Models\Pedido;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -32,10 +33,10 @@ class PedidoAprobacionService
 
         $pedido->refresh();
 
-        event(new PedidoAprobado($pedido));
+        Eventos::emitir(new PedidoAprobado($pedido));
 
         FcmPushService::enviar(
-            [$pedido->cliente->expo_push_token],
+            [$pedido->cliente->fcm_token],
             'Tu pedido está listo 🎉',
             'Pedido aprobado. Ya puedes ver tu código QR en la app.',
             ['tipo' => 'pedido_aprobado', 'pedido_id' => $pedido->id]

@@ -7,13 +7,16 @@ use App\Models\Pedido;
 use App\Models\Producto;
 use App\Models\Usuario;
 use Illuminate\Http\JsonResponse;
+use Symfony\Component\HttpFoundation\Response;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use App\Services\FcmPushService;
 use App\Events\PedidoCreado;
 use App\Events\PedidoAceptadoRepartidor;
 use App\Events\PedidoEntregado;
+use App\Support\Eventos;
 
 class PedidoController extends Controller
 {
@@ -35,9 +38,13 @@ class PedidoController extends Controller
             'items.*.producto_id'  => 'required|integer|exists:productos,id',
             'items.*.cantidad'     => 'required|integer|min:1',
             'comprobante'          => 'required|file|mimes:jpg,jpeg,png,pdf|max:20480',
-            'punto_encuentro'      => 'nullable|string|max:500',
-            'pin_x'                => 'nullable|numeric',
-            'pin_y'                => 'nullable|numeric',
+            // Obligatorios SOLO en delivery: en retiro no hay a donde ir.
+            // Es el control de verdad; la app tambien los exige, pero eso solo
+            // evita el viaje de ida y vuelta y se puede saltar con Postman.
+            // Los pines son porcentajes de la imagen del mapa, de ahi el 0-100.
+            'punto_encuentro'      => 'required_if:metodo_entrega,delivery|string|max:500',
+            'pin_x'                => 'required_if:metodo_entrega,delivery|numeric|between:0,100',
+            'pin_y'                => 'required_if:metodo_entrega,delivery|numeric|between:0,100',
         ]);
 
         // Subir comprobante
@@ -57,11 +64,19 @@ class PedidoController extends Controller
             $total = 0;
             $items = [];
 
-            foreach ($request->items as $item) {
+            foreach ($request->items as $indice => $item) {
                 $producto = Producto::findOrFail($item['producto_id']);
 
                 if ($producto->stock < $item['cantidad']) {
-                    throw new \Exception("Stock insuficiente para {$producto->nombre}.");
+                    // ValidationException y no \Exception: con la excepción
+                    // genérica esto salía como 500, o sea "el servidor falló",
+                    // cuando lo que pasó es que el cliente pidió más de lo que
+                    // hay. El 422 además viaja con la forma que el móvil ya
+                    // entiende ({message, errors:{campo:[msgs]}}), y la clave
+                    // dice QUÉ ítem del carrito sobra.
+                    throw ValidationException::withMessages([
+                        "items.{$indice}.cantidad" => "Solo quedan {$producto->stock} de {$producto->nombre}.",
+                    ]);
                 }
 
                 $subtotal = $producto->precio * $item['cantidad'];
@@ -105,7 +120,7 @@ class PedidoController extends Controller
             }
 
             // Disparar evento para badges admin en tiempo real
-            event(new PedidoCreado($pedido));
+            Eventos::emitir(new PedidoCreado($pedido));
 
             return $pedido;
         });
@@ -151,19 +166,19 @@ class PedidoController extends Controller
         });
 
         // Disparar evento para badges admin en tiempo real
-        event(new PedidoEntregado($pedido->fresh()));
+        Eventos::emitir(new PedidoEntregado($pedido->fresh()));
 
         $pedido->load(['cliente', 'repartidor']);
 
         FcmPushService::enviar(
-            [$pedido->cliente->expo_push_token],
+            [$pedido->cliente->fcm_token],
             'Tu pedido fue entregado ✅',
             "Pedido entregado con éxito. ¡Gracias por tu compra!",
             ['tipo' => 'pedido_entregado', 'pedido_id' => $pedido->id]
         );
 
         FcmPushService::enviar(
-            [$request->user()->expo_push_token],
+            [$request->user()->fcm_token],
             'Entrega confirmada 💰',
             "Ganaste \${$incentivo} por la entrega.",
             ['tipo' => 'incentivo_acreditado', 'pedido_id' => $pedido->id]
@@ -185,18 +200,17 @@ class PedidoController extends Controller
         return response()->json($pedidos);
     }
 
-    public function misViajes(Request $request): JsonResponse
-    {
-        $pedidos = Pedido::with(['cliente', 'detalles.producto'])
-            ->where('repartidor_id', $request->user()->id)
-            ->whereIn('estado', ['en_camino', 'entregado'])
-            ->orderBy('updated_at', 'desc')
-            ->get();
-
-        return response()->json($pedidos);
-    }
-
-    public function viajeActual(Request $request): JsonResponse
+    // Devuelve 204 y NO un cuerpo cuando no hay viaje. Antes hacia
+    // response()->json(null), que parece lo correcto pero NO lo es:
+    // Illuminate\Http\JsonResponse hace setData($data ?? new ArrayObject()),
+    // asi que un null se convierte en "{}". El cliente Android declara
+    // viajeActual(): PedidoDto? y al intentar construir un PedidoDto desde un
+    // objeto vacio lanzaba excepcion; como disponibles() se pide DESPUES en el
+    // mismo try, el Tablero entero se quedaba en "No se pudieron cargar los
+    // viajes" siempre que el repartidor no tuviera un viaje en curso, que es
+    // el estado normal. Con 204 Retrofit entrega null y no hay nada que
+    // deserializar.
+    public function viajeActual(Request $request): Response
     {
         $pedido = Pedido::with(['cliente', 'detalles.producto'])
             ->where('repartidor_id', $request->user()->id)
@@ -205,7 +219,7 @@ class PedidoController extends Controller
             ->first();
 
         if (!$pedido) {
-            return response()->json(null);
+            return response()->noContent();
         }
 
         return response()->json($pedido);
@@ -268,10 +282,10 @@ class PedidoController extends Controller
     }
 
     // Disparar evento para badges admin en tiempo real
-    event(new PedidoAceptadoRepartidor($actualizado->fresh()));
+    Eventos::emitir(new PedidoAceptadoRepartidor($actualizado->fresh()));
 
     FcmPushService::enviar(
-    [$actualizado->cliente->expo_push_token],
+    [$actualizado->cliente->fcm_token],
     'Tu pedido va en camino 🛵',
     "{$request->user()->nombre_completo} está llevando tu pedido.",
     ['tipo' => 'pedido_en_camino', 'pedido_id' => $actualizado->id]

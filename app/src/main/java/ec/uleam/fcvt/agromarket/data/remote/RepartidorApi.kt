@@ -5,6 +5,8 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.CompletarEntregaRequest
 import ec.uleam.fcvt.agromarket.data.remote.dto.LiquidacionDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MensajeDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
+import retrofit2.HttpException
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -15,9 +17,16 @@ interface RepartidorApi {
     @GET("repartidor/disponibles")
     suspend fun disponibles(): List<PedidoDto>
 
-    // Devuelve null literal cuando no hay viaje en curso, no un 404.
+    // Cuando no hay viaje en curso el backend responde 204 SIN cuerpo.
+    //
+    // Se recibe como Response<PedidoDto> y NO como PedidoDto? porque Retrofit
+    // no sabe leer la nulabilidad de Kotlin en una funcion suspend: ve el
+    // cuerpo vacio del 204 y lanza, aunque el tipo admita nulos. Con Response
+    // la ausencia de cuerpo es un dato, no una excepcion. Ojo: Response NO
+    // lanza en los errores HTTP, asi que hay que mirar isSuccessful a mano
+    // (lo hace la extension viajeActualONulo de RepartidorApi).
     @GET("repartidor/viaje-actual")
-    suspend fun viajeActual(): PedidoDto?
+    suspend fun viajeActual(): Response<PedidoDto>
 
     @GET("repartidor/mis-liquidaciones")
     suspend fun misLiquidaciones(): List<LiquidacionDto>
@@ -30,4 +39,13 @@ interface RepartidorApi {
         @Path("pedidoId") pedidoId: Int,
         @Body request: CompletarEntregaRequest
     ): MensajeDto
+}
+
+// El pedido en curso, o null si no hay ninguno. Centraliza el 204 en un solo
+// sitio para que las pantallas no tengan que saber nada de codigos HTTP, y
+// mantiene el comportamiento de antes ante un error de verdad: lanzar.
+suspend fun RepartidorApi.viajeActualONulo(): PedidoDto? {
+    val respuesta = viajeActual()
+    if (!respuesta.isSuccessful) throw HttpException(respuesta)
+    return respuesta.body()
 }

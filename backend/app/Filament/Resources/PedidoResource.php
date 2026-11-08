@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use App\Events\PedidoAprobado;
+use App\Support\Eventos;
 use App\Events\PedidoRechazado;
 
 class PedidoResource extends Resource
@@ -156,7 +157,7 @@ class PedidoResource extends Resource
                         $record->update(['estado' => 'rechazado']);
 
                         // Disparar evento para badges admin en tiempo real
-                        event(new PedidoRechazado($record->fresh()));
+                        Eventos::emitir(new PedidoRechazado($record->fresh()));
 
                         Notification::make()->title('Pedido rechazado')->warning()->send();
                     }),

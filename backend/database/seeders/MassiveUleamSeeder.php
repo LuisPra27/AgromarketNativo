@@ -86,7 +86,7 @@ class MassiveUleamSeeder extends Seeder
                 'estado_repartidor' => 'aprobado',
                 'facultad' => $facultad,
                 'balance' => rand(500, 5000) / 100, // 5.00 - 50.00
-                'expo_push_token' => null,
+                'fcm_token' => null,
             ]);
         }
 

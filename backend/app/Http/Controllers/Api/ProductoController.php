@@ -27,13 +27,4 @@ class ProductoController extends Controller
 
         return response()->json($productos);
     }
-
-    public function show(Producto $producto): JsonResponse
-    {
-        if ($producto->stock <= 0) {
-            return response()->json(['message' => 'Producto no disponible.'], 404);
-        }
-
-        return response()->json($producto->load('categoria'));
-    }
 }

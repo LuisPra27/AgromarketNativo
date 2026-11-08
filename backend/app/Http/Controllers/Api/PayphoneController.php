@@ -9,6 +9,7 @@ use App\Models\Pedido;
 use App\Models\Producto;
 use App\Services\PayphoneConfirmacionService;
 use App\Services\PayphoneService;
+use App\Support\Eventos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -88,7 +89,7 @@ class PayphoneController extends Controller
 
         $pedido->update(['payphone_pay_url' => $urlPago]);
 
-        event(new PedidoCreado($pedido));
+        Eventos::emitir(new PedidoCreado($pedido));
 
         return response()->json([
             'pedido' => $pedido->load('detalles.producto'),

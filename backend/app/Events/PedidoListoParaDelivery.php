@@ -5,6 +5,7 @@ namespace App\Events;
 use App\Models\Pedido;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -27,7 +28,15 @@ class PedidoListoParaDelivery implements ShouldBroadcastNow
             // el Tablero en vivo. Estaba declarado en routes/channels.php con
             // su autorizacion, pero ningun evento emitia ahi: el Expo se
             // suscribia a un canal al que nunca llegaba nada.
-            new Channel('repartidores'),
+            //
+            // PrivateChannel y NO Channel: en el protocolo de Pusher los
+            // canales publicos no se autorizan, asi que con Channel el
+            // callback de channels.php (estado_repartidor === 'aprobado')
+            // nunca se ejecutaba y cualquiera con la clave publica de Reverb
+            // podia escuchar id, estado, metodo y total de cada pedido listo.
+            // Laravel publica esto como 'private-repartidores', que es el
+            // nombre al que se suscribe el cliente.
+            new PrivateChannel('repartidores'),
         ];
     }
 

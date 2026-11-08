@@ -70,11 +70,17 @@ class AgromarketMessagingService : FirebaseMessagingService() {
         // Un PendingIntent es permiso para que OTRO proceso (la barra de
         // notificaciones) lance este Intent en nuestro nombre. IMMUTABLE es
         // obligatorio desde API 31 y correcto aqui: los extras los ponemos
-        // nosotros. UPDATE_CURRENT hace que un segundo aviso del mismo pedido
-        // reutilice el PendingIntent pero con los extras nuevos.
+        // nosotros. UPDATE_CURRENT hace que un segundo aviso IGUAL reutilice
+        // el PendingIntent con los extras nuevos.
+        //
+        // El codigo de peticion incluye el TIPO, no solo el pedido: dos avisos
+        // DISTINTOS del mismo pedido (pedido_aprobado y nuevo_pedido llegan
+        // los dos con pedido_id) compartirian PendingIntent, y UPDATE_CURRENT
+        // haria que el segundo reescribiera los extras del primero. Tocar la
+        // notificacion vieja te llevaria al destino de la nueva.
         val pendiente = PendingIntent.getActivity(
             this,
-            pedidoId ?: 0,
+            "${datos["tipo"]}:$pedidoId".hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -89,9 +95,13 @@ class AgromarketMessagingService : FirebaseMessagingService() {
             .setContentIntent(pendiente)
             .build()
 
-        // El id agrupa: dos avisos del mismo pedido se reemplazan en vez de
-        // apilarse. Sin pedido_id, todos comparten el id generico.
-        getSystemService<NotificationManager>()?.notify(pedidoId ?: ID_GENERICO, notificacion)
+        // ETIQUETA el tipo, ID el pedido. notify() reemplaza cuando coinciden
+        // LOS DOS, asi que dos avisos distintos del mismo pedido conviven y
+        // repetir el mismo aviso del mismo pedido sigue reemplazandose, que es
+        // lo que se quiere. Con el id a secas, "nuevo pedido disponible"
+        // borraba de la bandeja al "pedido aprobado" del mismo pedido.
+        getSystemService<NotificationManager>()
+            ?.notify(datos["tipo"], pedidoId ?: ID_GENERICO, notificacion)
     }
 
     companion object {

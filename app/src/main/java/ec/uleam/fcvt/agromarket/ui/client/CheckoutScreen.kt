@@ -70,7 +70,10 @@ fun CheckoutScreen(
     }
 
     LaunchedEffect(estado.pedidoCreadoId) {
-        if (estado.pedidoCreadoId != null) onPedidoCreado()
+        if (estado.pedidoCreadoId != null) {
+            onPedidoCreado()
+            viewModel.navegacionConsumida()
+        }
     }
 
     Scaffold(
@@ -148,10 +151,22 @@ fun CheckoutScreen(
                         placeholder = { Text("Ej: afuera del bloque de Ingeniería") },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    val faltaPin = estado.pinX == null || estado.pinY == null
                     Text(
-                        text = "Toca el mapa para marcar dónde estás (opcional)",
+                        text = if (faltaPin) {
+                            "Toca el mapa para marcar dónde estás"
+                        } else {
+                            "Toca otra vez para mover el punto"
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        // En rojo mientras falte: es obligatorio y el boton de
+                        // enviar esta desactivado hasta que se marque, asi que
+                        // hay que decir POR QUE.
+                        color = if (faltaPin) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         modifier = Modifier.padding(top = 8.dp)
                     )
                     MapaCampus(

@@ -43,9 +43,13 @@ data class CheckoutUiState(
 ) {
     val esDelivery: Boolean get() = metodoEntrega == MetodoEntrega.DELIVERY
 
+    // En delivery el pin es OBLIGATORIO, no solo el texto: sin el, el
+    // repartidor se queda con lo que el cliente haya escrito, que puede ser
+    // cualquier cosa. El servidor lo exige tambien (required_if en store), que
+    // es el control de verdad; esto solo evita el viaje de ida y vuelta.
     val puedeEnviar: Boolean
         get() = comprobante != null &&
-                (!esDelivery || puntoEncuentro.isNotBlank()) &&
+                (!esDelivery || (puntoEncuentro.isNotBlank() && pinX != null && pinY != null)) &&
                 !enviando
 }
 
@@ -96,6 +100,14 @@ class CheckoutViewModel @Inject constructor(
 
     fun limpiarError() {
         _estado.update { it.copy(error = null) }
+    }
+
+    // pedidoCreadoId es un EVENTO, no un estado: se consume al navegar. Sin
+    // esto, cualquier recreacion de la pantalla (una rotacion, o que Navigation
+    // restaure la pila) volvia a disparar el LaunchedEffect y mandaba otra vez
+    // a Mis pedidos. Mismo patron que onDestinoConsumido en MainActivity.
+    fun navegacionConsumida() {
+        _estado.update { it.copy(pedidoCreadoId = null) }
     }
 
     fun crearPedido() {

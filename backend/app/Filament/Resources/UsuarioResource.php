@@ -7,6 +7,7 @@ use App\Models\Usuario;
 use App\Services\FcmPushService;
 use App\Events\RepartidorAprobado;
 use App\Events\RepartidorRechazado;
+use App\Support\Eventos;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Notifications\Notification;
@@ -134,12 +135,12 @@ class UsuarioResource extends Resource
                         $record->update(['estado_repartidor' => 'aprobado']);
 
                         // WebSocket: notificar al usuario en tiempo real si la app está abierta
-                        broadcast(new RepartidorAprobado($record->fresh()))->toOthers();
+                        Eventos::emitirAOtros(new RepartidorAprobado($record->fresh()));
 
                         // Push notification: avisar aunque la app esté cerrada
-                        if ($record->expo_push_token) {
+                        if ($record->fcm_token) {
                             FcmPushService::enviar(
-                                [$record->expo_push_token],
+                                [$record->fcm_token],
                                 '¡Tu solicitud fue aprobada! 🎉',
                                 'Ya puedes entrar al modo repartidor y recibir pedidos.',
                                 ['tipo' => 'repartidor_aprobado', 'usuario_id' => $record->id]
@@ -161,12 +162,12 @@ class UsuarioResource extends Resource
                         $record->update(['estado_repartidor' => 'rechazado']);
 
                         // WebSocket: notificar al usuario en tiempo real si la app está abierta
-                        broadcast(new RepartidorRechazado($record->fresh()))->toOthers();
+                        Eventos::emitirAOtros(new RepartidorRechazado($record->fresh()));
 
                         // Push notification: avisar aunque la app esté cerrada
-                        if ($record->expo_push_token) {
+                        if ($record->fcm_token) {
                             FcmPushService::enviar(
-                                [$record->expo_push_token],
+                                [$record->fcm_token],
                                 'Tu solicitud fue rechazada',
                                 'Puedes volver a postular desde tu perfil cuando quieras.',
                                 ['tipo' => 'repartidor_rechazado', 'usuario_id' => $record->id]

@@ -3,7 +3,6 @@ package ec.uleam.fcvt.agromarket.data.realtime
 import android.util.Log
 import com.pusher.client.Pusher
 import com.pusher.client.PusherOptions
-import com.pusher.client.channel.ChannelEventListener
 import com.pusher.client.channel.PrivateChannelEventListener
 import com.pusher.client.channel.PusherEvent
 import com.pusher.client.connection.ConnectionEventListener
@@ -77,7 +76,7 @@ class RealtimeClient @Inject constructor(
             }
         )
 
-        nuevo.subscribe(CANAL_REPARTIDORES, escuchaRepartidores, EVENTO_PEDIDO_LISTO)
+        nuevo.subscribePrivate(CANAL_REPARTIDORES, escuchaRepartidores, EVENTO_PEDIDO_LISTO)
         nuevo.subscribePrivate(
             "private-usuario.$usuarioId",
             escuchaUsuario,
@@ -99,9 +98,17 @@ class RealtimeClient @Inject constructor(
         usuarioConectado = null
     }
 
-    private val escuchaRepartidores = object : ChannelEventListener {
+    private val escuchaRepartidores = object : PrivateChannelEventListener {
         override fun onSubscriptionSucceeded(canal: String) {
             registrar("suscrito a $canal")
+        }
+
+        // Este canal es privado, asi que puede fallar la autorizacion: el
+        // backend responde 403 si estado_repartidor no es 'aprobado'. No es un
+        // error, es lo normal para un cliente que no es repartidor, y por eso
+        // solo se registra.
+        override fun onAuthenticationFailure(mensaje: String?, e: Exception?) {
+            registrar("sin acceso al canal de repartidores: $mensaje")
         }
 
         override fun onEvent(evento: PusherEvent) {
@@ -140,7 +147,12 @@ class RealtimeClient @Inject constructor(
 
     private companion object {
         const val ETIQUETA = "Realtime"
-        const val CANAL_REPARTIDORES = "repartidores"
+
+        // El prefijo "private-" es parte del nombre del canal en el protocolo
+        // de Pusher, no un detalle de la libreria: es lo que hace que el
+        // cliente pida la firma al endpoint de autorizacion. Laravel lo pone
+        // solo al usar PrivateChannel('repartidores').
+        const val CANAL_REPARTIDORES = "private-repartidores"
 
         // Nombres REALES del backend. El Expo escuchaba ".pedido.listo", que
         // no existe: el evento se llama pedido.listo_para_delivery desde

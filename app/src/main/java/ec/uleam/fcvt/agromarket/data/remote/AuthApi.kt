@@ -10,7 +10,6 @@ import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
 import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioDto
-import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioResponse
 
 interface AuthApi {
 
@@ -24,13 +23,13 @@ interface AuthApi {
     suspend fun microsoft(@Body request: MicrosoftLoginRequest): LoginResponse
 
     @POST("auth/completar-perfil")
-    suspend fun completarPerfil(@Body request: CompletarPerfilRequest): UsuarioResponse
+    suspend fun completarPerfil(@Body request: CompletarPerfilRequest): UsuarioDto
 
     @GET("facultades")
     suspend fun facultades(): List<String>
 
     @POST("auth/postular-repartidor")
-    suspend fun postularRepartidor(@Body request: PostularRepartidorRequest): UsuarioResponse
+    suspend fun postularRepartidor(@Body request: PostularRepartidorRequest): UsuarioDto
 
     @POST("auth/push-token")
     suspend fun registrarPushToken(@Body request: PushTokenRequest): MensajeDto

@@ -8,6 +8,7 @@ import ec.uleam.fcvt.agromarket.data.remote.CatalogoApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.CategoriaDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.ProductoDto
 import ec.uleam.fcvt.agromarket.util.mensajeApi
+import ec.uleam.fcvt.agromarket.util.sinTildes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -104,13 +105,16 @@ class CatalogoViewModel @Inject constructor(
     private fun aplicarFiltros() {
         val actual = _estado.value
         val texto = actual.busqueda.trim()
+        // Se normaliza UNA vez, fuera del bucle: dentro se haria por cada
+        // producto y en cada tecla.
+        val buscado = texto.sinTildes()
 
         val filtrados = todos.filter { producto ->
             val coincideCategoria = actual.categoriaSeleccionada == null ||
                     producto.categoriaId == actual.categoriaSeleccionada
 
             val coincideTexto = texto.isBlank() ||
-                    producto.nombre.contains(texto, ignoreCase = true)
+                    producto.nombre.sinTildes().contains(buscado, ignoreCase = true)
 
             coincideCategoria && coincideTexto
         }

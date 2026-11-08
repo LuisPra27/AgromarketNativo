@@ -7,6 +7,7 @@ import ec.uleam.fcvt.agromarket.data.realtime.EventoRealtime
 import ec.uleam.fcvt.agromarket.data.realtime.RealtimeClient
 import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
+import ec.uleam.fcvt.agromarket.data.remote.viajeActualONulo
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.util.mensajeApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,7 +71,7 @@ class TableroViewModel @Inject constructor(
             try {
                 // Primero el viaje en curso: si lo hay, los disponibles no se
                 // muestran, porque el backend no dejaría aceptar otro.
-                val viaje = repartidorApi.viajeActual()
+                val viaje = repartidorApi.viajeActualONulo()
                 val disponibles = if (viaje == null) repartidorApi.disponibles() else emptyList()
 
                 _estado.update {

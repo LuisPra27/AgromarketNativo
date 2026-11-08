@@ -26,7 +26,7 @@ class UsuarioFactory extends Factory
             'facultad' => null,
             'telefono' => null,
             'balance' => 0,
-            'expo_push_token' => null,
+            'fcm_token' => null,
         ];
     }
 
