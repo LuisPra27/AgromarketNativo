@@ -40,6 +40,8 @@ El tráfico http sin cifrar está permitido **solo en debug** (`app/src/debug/An
 
 - `CLAUDE.md` — contexto, convenciones, decisiones y estado del avance.
 - `GUIA.md` — los pasos de la migración por áreas, con las trampas de cada uno.
+- `PRUEBAS.md` — el plan para validar lo que falta: backend, celular físico y APK
+  firmado, en el orden en que hay que hacerlo.
 - `ARQUITECTURA.md` — cómo funciona el código hoy: qué hace cada pieza, quién la
   llama y por qué está escrita así. Para retomar el proyecto sin releerlo entero.
 
@@ -47,14 +49,13 @@ El tráfico http sin cifrar está permitido **solo en debug** (`app/src/debug/An
 
 Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
 
-0. **El canal `repartidores` es público.** En `routes/channels.php` está declarado con autorización
-   (`estado_repartidor === 'aprobado'`), pero `PedidoListoParaDelivery` lo emite con `Channel(...)`,
-   que en el protocolo de Pusher es un canal **público**: los canales públicos no se autorizan, así
-   que ese callback **nunca se ejecuta**. Cualquiera que conozca la clave pública de Reverb puede
-   escuchar los avisos de pedido listo (id, estado, método de entrega y total). Aceptable en el MVP
-   porque no hay datos personales, pero el arreglo es de una línea: cambiarlo a
-   `PrivateChannel('repartidores')`, que entonces sí pasa por el callback. El cliente Android
-   tendría que suscribirse como `private-repartidores`.
+0. ~~**El canal `repartidores` es público.**~~ **Cerrado el 7/11/2026.** En `routes/channels.php`
+   estaba declarado con autorización (`estado_repartidor === 'aprobado'`), pero
+   `PedidoListoParaDelivery` lo emitía con `Channel(...)`, que en el protocolo de Pusher es un canal
+   **público**, y los canales públicos **no se autorizan**: ese callback nunca se ejecutaba, así que
+   cualquiera con la clave pública de Reverb podía escuchar los avisos de pedido listo (id, estado,
+   método de entrega y total). Ahora el evento usa `PrivateChannel('repartidores')` y el cliente se
+   suscribe a `private-repartidores` con `subscribePrivate`.
 
 
 1. **Validación de dominio en el backend.** `AuthController::microsoft` acepta el correo que
@@ -70,9 +71,20 @@ Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
    Cuando se firme el APK final habrá que añadir su hash como segundo URI de redirección, o el login
    funcionará en desarrollo y fallará en la entrega.
 
-3. **Reglas de R8 para el build de release.** La optimización está desactivada
-   (`optimization { enable = false }`). Al activarla, kotlinx.serialization y Retrofit necesitan sus
-   reglas de *keep*, o la app compila y revienta en ejecución al parsear la primera respuesta.
+3. **Reglas de R8 para el build de release.** Hecho **a nivel de build** el 7/11/2026:
+   `optimization { enable = true }` y `assembleRelease` compila, con `missing_rules.txt` vacío. Las
+   únicas reglas propias son cinco `-dontwarn` de `com.google.crypto.tink`, en
+   `app/src/release/keepRules/msal-tink.keep`; kotlinx.serialization, Retrofit, Hilt, MSAL y
+   pusher-java traen las suyas en su `META-INF/proguard`. **Lo que falta es verificarlo en
+   ejecución**: lo que R8 rompe se ve con el APK de release instalado, no al compilar, así que esto
+   va junto con la firma del punto 2.
+
+   Tres trampas del DSL de AGP 9.3.3, por si hay que volver: `optimization.keepRules { file("...") }`
+   **no añade reglas propias** (la interfaz `KeepRules` no tiene ningún `file()`, así que eso
+   resuelve al `Project.file()` de Gradle y el bloque descarta el resultado, compilando sin avisar);
+   el sitio correcto es la **carpeta** `app/src/release/keepRules/`; y dentro, la extensión tiene que
+   ser **`.keep`**, no `.pro`. Para escribir reglas: activar sin ninguna, compilar, y leer el
+   `app/build/outputs/mapping/release/missing_rules.txt` que genera AGP.
 
 4. **El deep link de Payphone no está registrado**, y así debe seguir mientras el pago con tarjeta
    quede fuera del alcance. Un `intent-filter` para `agromarket://payphone-redirect` es superficie de

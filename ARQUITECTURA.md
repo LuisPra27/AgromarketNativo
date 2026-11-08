@@ -279,14 +279,16 @@ El flujo: interceptor emite → `SessionRepository.init` lo recoge → llama a
 | `microsoft` | `POST auth/microsoft` | El login real, y el único |
 | `me` | `GET auth/me` | Devuelve el usuario **sin envoltorio** |
 | `logout` | `POST auth/logout` | |
-| `completarPerfil` | `POST auth/completar-perfil` | **Sí** envuelve: `{usuario}` |
+| `completarPerfil` | `POST auth/completar-perfil` | Devuelve el usuario **sin envoltorio** |
 | `facultades` | `GET facultades` | Público |
-| `postularRepartidor` | `POST auth/postular-repartidor` | Devuelve `{usuario}` |
-| `registrarPushToken` | `POST auth/push-token` | La clave sigue siendo `expo_push_token` |
+| `postularRepartidor` | `POST auth/postular-repartidor` | Devuelve el usuario **sin envoltorio** |
+| `registrarPushToken` | `POST auth/push-token` | Clave `fcm_token`, **nullable**: se manda `null` para soltar el dispositivo |
 
-> La inconsistencia de envoltorio (`me` suelto, `completar-perfil` envuelto) es
-> del backend. La app la respeta en lugar de normalizarla, para no inventar una
-> capa de traducción por un caso.
+> Los tres endpoints que devuelven un usuario lo devuelven **pelado**. Hasta el
+> 7/11/2026 `completar-perfil` y `postular-repartidor` lo envolvían en
+> `{usuario}` y `me` no, así que el cliente arrastraba un `UsuarioResponse`
+> extra para el mismo objeto. Se uniformó en el backend, que es donde estaba el
+> problema, y ese DTO desapareció.
 
 **`CatalogoApi`** — `GET productos` (con `categoria_id` y `buscar` opcionales,
 que Retrofit omite si son `null`) y `GET categorias`.
@@ -535,7 +537,7 @@ Si `cedula == null`, el usuario cae aquí. Pide cédula y teléfono:
   (`valor.filter(Char::isDigit)`), no en la UI.
 - `puedeContinuar` es **derivado**, no un campo guardado:
   `cedula.length == 10 && telefono.isNotBlank() && !cargando`.
-- Al guardar, `authApi.completarPerfil(...)` devuelve `{usuario}` y
+- Al guardar, `authApi.completarPerfil(...)` devuelve el `UsuarioDto` y
   `sessionRepository.actualizarUsuario()` hace que el estado pase a `Activa`.
 
 ---
@@ -615,7 +617,8 @@ Misma estructura, cuatro pestañas (`Viajes`, `En curso`, `Escanear`,
   cambia según la pestaña activa.
 - **Iconos propios**: `ic_qr.xml` e `ic_billetera.xml` son vectores dibujados a
   mano, porque `material-icons-core` no los trae y meter `extended` arrastraría
-  el set completo (no hay minify en release todavía).
+  el set completo. Ahora que R8 está activo lo podaría, pero el vector dibujado
+  a mano no depende de que la minificación siga encendida.
 
 ### 8.4 Por qué dos NavHost y no uno
 
@@ -641,9 +644,10 @@ La decisión importante: **se carga el catálogo una vez y se filtra en memoria*
 private var todos: List<ProductoDto> = emptyList()   // lo que vino del servidor
 
 private fun aplicarFiltros() {
+    val buscado = texto.sinTildes()          // se normaliza UNA vez, fuera del bucle
     val filtrados = todos.filter { producto ->
         (categoriaSeleccionada == null || producto.categoriaId == categoriaSeleccionada) &&
-        (texto.isBlank() || producto.nombre.contains(texto, ignoreCase = true))
+        (buscado.isBlank() || producto.nombre.sinTildes().contains(buscado, ignoreCase = true))
     }
     _estado.update { it.copy(productos = filtrados) }
 }
@@ -653,8 +657,10 @@ Antes había un `flatMapLatest` con `debounce(300)` y `distinctUntilChanged` que
 pedía al servidor en cada tecla. Para un catálogo de decenas de productos eso
 era latencia y batería a cambio de nada.
 
-> **Limitación conocida:** `contains` no ignora las tildes, así que escribir
-> "platano" no encuentra "plátano".
+> **Las tildes se ignoran** (`util/Texto.kt`): "platano" encuentra "plátano".
+> `contains(ignoreCase = true)` **no** hace esto —solo iguala mayúsculas—, así
+> que hay que descomponer a NFD y quitar los diacríticos en los **dos** lados.
+> El texto buscado se normaliza una sola vez, fuera del `filter`.
 
 **Tres estados de carga separados**, y la distinción es deliberada:
 
@@ -1079,9 +1085,23 @@ DataStore propio (`"push"`) con tres claves: `token_fcm`, `token_enviado`,
 |---|---|---|
 | `guardarTokenLocal` | Guarda el token nuevo | `onNewToken` del servicio |
 | `tokenActual` | Lee el local; si no hay, lo **pide** a Firebase | `registrar` |
-| `registrar(usuarioId)` | Lo manda al servidor si cambió | `SessionRepository.init` |
+| `registrar(usuarioId)` | Intenta, y si fue un fallo de red **encola el reintento** | `SessionRepository.init` |
+| `intentarRegistrar(usuarioId)` | El intento en sí → `OK` / `REINTENTAR` / `DESCARTAR` | `registrar`, el Worker |
 | `limpiarEnServidor` | Manda `null` y olvida local | `cerrarSesion` |
-| `olvidarLocal` | Solo borra las marcas, sin red | `limpiarLocal` (401) |
+| `olvidarLocal` | Borra las marcas y **cancela el reintento**, sin red | `limpiarLocal` (401) |
+
+**Por qué el intento está partido del reintento:** `intentarRegistrar` devuelve
+un `ResultadoRegistro` en vez de tragarse el fallo, y quien decide qué hacer con
+él es el llamante. Así el Worker puede traducirlo a `Result.retry()` y el camino
+normal a "encola y sigue", sin duplicar la lógica de red. Un `4xx` es
+`DESCARTAR`: reintentar un token que el servidor rechaza no lo va a arreglar.
+
+**Y `olvidarLocal` cancela el trabajo encolado** (`cancelUniqueWork`). Sin eso,
+un reintento pendiente al cerrar sesión se ejecutaría al volver la red y
+volvería a atar ese teléfono al usuario que acaba de salir. La política es
+`REPLACE`, no `KEEP` como en `escaneos`: allí cada escaneo pendiente es un dato
+distinto que hay que conservar, aquí solo importa el último usuario que falta
+por registrar.
 
 **La memoria de "ya enviado" incluye el usuario:**
 
@@ -1231,13 +1251,23 @@ Se suscribe a dos canales:
 
 | Canal | Tipo | Eventos |
 |---|---|---|
-| `repartidores` | público | `pedido.listo_para_delivery` |
+| `private-repartidores` | privado (firmado) | `pedido.listo_para_delivery` |
 | `private-usuario.{id}` | privado (firmado) | `repartidor.aprobado`, `repartidor.rechazado` |
 
 **Los nombres son los REALES del backend.** El Expo escuchaba
 `.pedido.listo`, que no existe: el evento se llama
 `pedido.listo_para_delivery` desde siempre. Era una de las cuatro razones por
 las que el tiempo real nunca funcionó.
+
+**El prefijo `private-` es parte del NOMBRE del canal**, no un detalle de la
+librería: es lo que hace que el cliente pida la firma a `/broadcasting/auth`.
+Laravel lo añade solo cuando el evento usa `PrivateChannel`, así que el nombre
+que escribe el servidor y el que escribe el cliente tienen que coincidir
+**incluido el prefijo**. Los dos canales se suscriben con `subscribePrivate` y
+un `PrivateChannelEventListener`, cuyo `onAuthenticationFailure` **no es un
+error**: el backend responde 403 a `private-repartidores` cuando
+`estado_repartidor` no es `aprobado`, que es lo normal para un cliente que no
+es repartidor. Se registra y se sigue.
 
 `onError` registra la excepción completa; sin ella, el mensaje de la librería
 ("An exception was thrown by the websocket") no dice nada.
@@ -1309,6 +1339,8 @@ mensajes de error son consistentes en toda la app.
 | `util/Fechas.kt` | `formatearFecha(iso)` | `java.time` directo, sin desugaring (minSdk 26) |
 | `util/Facultades.kt` | `FACULTADES_RESPALDO` | Respaldo, **no** fuente de verdad |
 | `util/Qr.kt` | `generarQr(contenido)` → `ImageBitmap?` | zxing-core, solo la matriz |
+| `util/Texto.kt` | `String.sinTildes()` | NFD + `\p{Mn}`: en Ecuador se busca sin tildes, y `contains(ignoreCase)` no ayuda con eso |
+| `util/ErroresApi.kt` | `Throwable.mensajeApi` | **Único sitio** que traduce un fallo a texto: prioriza `errors[campo][0]` sobre `message` |
 
 **`util/Qr.kt`** tiene dos decisiones no obvias:
 - `ErrorCorrectionLevel.M` → el código se recupera de un 15% dañado (pantalla
@@ -1407,10 +1439,10 @@ este mismo repo (entró con `git subtree`, conservando sus 44 commits).
 ```
 auth/logout · auth/me · auth/push-token · auth/postular-repartidor
 auth/completar-perfil · broadcasting/auth
-productos · productos/{producto} · categorias
+productos · categorias
 pedidos (GET, POST) · pedidos/{pedido}
 pedidos/payphone/prepare · pedidos/payphone/confirm
-repartidor/disponibles · repartidor/mis-viajes · repartidor/viaje-actual
+repartidor/disponibles · repartidor/viaje-actual
 repartidor/{pedido}/accept · repartidor/{pedido}/complete
 repartidor/mis-liquidaciones
 ```
@@ -1420,10 +1452,10 @@ repartidor/mis-liquidaciones
 | Método | Nota |
 |---|---|
 | `microsoft` | Valida el token consultando `graph.microsoft.com/v1.0/me`, así no hay que verificar la firma del JWT. **Valida el dominio** contra `DOMINIOS_INSTITUCIONALES` → 403 |
-| `completarPerfil` | Devuelve `{usuario}` |
+| `completarPerfil` | Devuelve el usuario pelado, igual que `me` |
 | `postularRepartidor` | Valida la facultad con `Rule::in(self::FACULTADES)` |
 | `me`, `logout`, `updatePushToken`, `misLiquidaciones` | |
-| `login`, `register` | Existen, la app no los usa |
+| `login`, `register` | Existen en el backend, **ningún cliente los llama** |
 
 **Las dos constantes públicas:**
 
@@ -1614,12 +1646,13 @@ Más tres widgets de dashboard (`DashboardStats`, `PedidosDiariosChart`,
 La separación `Usuario` / `User` es la que explica por qué el guard es
 `auth:usuario`.
 
-### 17.9 Las 19 migraciones
+### 17.9 Las 20 migraciones
 
 El orden cuenta la historia del proyecto: tablas base → campos de repartidor →
 configuraciones y liquidaciones → `expo_push_token` → estado `cancelado` →
 `numero_orden_cliente` → `cedula`/`clave` nullable + `microsoft_id` (el cambio
-a login con Microsoft) → `telefono` → los dos de Payphone.
+a login con Microsoft) → `telefono` → los dos de Payphone → el renombrado de
+`expo_push_token` a `fcm_token`, que cierra el paso por Expo.
 
 ---
 
@@ -1775,7 +1808,7 @@ Usuario cliente creado en Filament: `e1234567890@live.uleam.edu.ec`.
 
 ## 20. Mapa de archivos
 
-76 archivos Kotlin. Esta tabla es para buscar: **"¿dónde estaba X?"**
+78 archivos Kotlin. Esta tabla es para buscar: **"¿dónde estaba X?"**
 
 ### Raíz
 
@@ -1798,6 +1831,7 @@ Usuario cliente creado en Filament: `e1234567890@live.uleam.edu.ec`.
 | `push/PushTokenRepository.kt` | Token de FCM y su registro | `SessionRepository`, servicio |
 | `push/AgromarketMessagingService.kt` | Recibe push en primer plano | el SDK de Firebase |
 | `push/DestinoPush.kt` | Traduce `tipo` → destino | `MainActivity`, los dos NavHost |
+| `push/RegistrarPushTokenWorker.kt` | Reintenta el registro cuando vuelve la red | WorkManager |
 | `realtime/EventoRealtime.kt` | Los tres eventos, ya traducidos | `SessionRepository`, `TableroViewModel` |
 | `realtime/AutorizadorCanal.kt` | Firma los canales privados | `RealtimeClient` |
 | `realtime/RealtimeClient.kt` | Pusher/Reverb, eventos en `SharedFlow` | `SessionRepository`, `TableroViewModel` |
@@ -1851,7 +1885,7 @@ Usuario cliente creado en Filament: `e1234567890@live.uleam.edu.ec`.
 | `components/EstadoRepartidorUi.kt` | Idem + `puedePostular` |
 | `components/PermisoNotificaciones.kt` | Diálogo de `POST_NOTIFICATIONS` |
 
-### `util/` — nueve archivos, ninguno de más de 40 líneas
+### `util/` — diez archivos, ninguno de más de 40 líneas
 
 Ver §16.2 para la tabla completa.
 
@@ -1891,13 +1925,16 @@ Estado al 7 de noviembre de 2026.
 
 ### 21.1 Decisiones (hay un motivo)
 
-**La columna se llama `expo_push_token` y dentro hay un token de FCM.**
-El nombre miente sobre el contenido. Renombrarla exige una migración, y tocar
-`Usuario.php`, tres Resource de Filament y el servicio de envío. El beneficio
-es cero funcional y todo cosmético, y el riesgo de una migración a mitad de
-tesis no lo es. **Es una decisión de coste, no una defensa del nombre**: si
-mañana hay que tocar esa tabla por otro motivo, el renombrado va en el mismo
-viaje.
+**El Expo ya no es el plan B, y por eso dejó de ser una restricción.** Durante
+la migración se conservaron piezas solo para no romper la app vieja: endpoints
+que nadie llamaba, el nombre `expo_push_token`, un envoltorio inconsistente. Ese
+argumento **no se sostenía**: el Expo declara el mismo `applicationId`
+(`ec.uleam.fcvt.agromarket`), así que las dos apps **no pueden convivir en un
+teléfono**, y el backend es `APP_ENV=local`, así que no hay usuarios reales a
+los que proteger. El plan B real es el APK anterior, no un backend compartido.
+Todo eso se limpió el 7/11/2026 (§21.3). Lo que **sí** se conserva son los
+comentarios comparativos del tipo *"el Expo hacía X mal"*: no son nostalgia,
+explican por qué el código de al lado es como es.
 
 **Nos quedamos en la API deprecada `getToken()`/`onNewToken()`** en vez de
 `register()`/`onRegistered()` con Firebase Installation ID. Los dos modelos son
@@ -1907,16 +1944,6 @@ también. O sea que app y backend tendrían que migrar **a la vez** (el servidor
 pasa de `message.token` a `message.fid`). Deprecado no es removido, no hay fecha
 de apagado anunciada, y la documentación oficial de la migración va por detrás
 del SDK. **Revisar si Google anuncia fecha.**
-
-**El canal `repartidores` es público y eso está aceptado, no ignorado.**
-Está declarado en `channels.php` con autorización (`estado_repartidor ===
-'aprobado'`), pero el evento lo emite con `Channel(...)`, que en el protocolo de
-Pusher es público, y **los canales públicos no se autorizan**: ese callback
-nunca se ejecuta. Quien conozca la clave pública de Reverb puede escuchar los
-avisos de pedido listo (id, estado, método, total). Se acepta en el MVP porque
-no hay datos personales en el payload. El arreglo es de una línea:
-`PrivateChannel('repartidores')` y suscribirse como `private-repartidores`.
-Entonces sí pasa por el callback.
 
 **Payphone fuera, con el hueco preparado.** Los estados `pendiente_pago` y
 `cancelado` existen en los enums y en la BD, el `PayphoneController` y sus dos
@@ -1930,13 +1957,6 @@ el viaje, `repartidor_id` queda `null`, y `complete` exige que quien escanea sea
 el repartidor asignado. Un QR en retiro sería un código que devuelve 403 siempre.
 Lo que el cliente ve en retiro es dónde recogerlo.
 
-**Dos endpoints del backend que la app no consume** —
-`GET repartidor/mis-viajes` y `GET productos/{producto}` — **no se borran
-todavía**. No es olvido: el Expo sigue instalado y apunta a este mismo backend,
-y es el plan B hasta que la app nativa esté validada en campo. Borrarlos rompe
-la app vieja justo cuando podría hacer falta. **Se quitan el día que el Expo se
-retire** (etiqueta `expo-final`).
-
 **`UsuarioDto` se usa como modelo de dominio**, sin una capa `domain/` aparte.
 En una app de este tamaño, un `Usuario` idéntico al DTO más su mapeador son dos
 archivos que no añaden nada. Si algún día el backend y la UI divergen, se
@@ -1945,39 +1965,6 @@ introduce ahí y no antes.
 ---
 
 ### 21.2 Deuda (está mal y lo sé)
-
-**El 500 por falta de stock.** `PedidoController::store` lanza una `\Exception`
-genérica cuando no hay stock, así que llega al cliente como **500 y no como
-422**. `mensajeApi` muestra el motivo de rebote, así que el usuario no ve algo
-roto, pero el código de estado miente: un 500 dice "el servidor falló" cuando
-lo que pasó es que el cliente pidió más de lo que hay. Arreglo:
-`ValidationException` o un 422 explícito.
-
-**`contains` no ignora tildes** en el buscador del catálogo: "platano" no
-encuentra "plátano". En Ecuador la gente escribe sin tildes. Arreglo:
-normalizar con `java.text.Normalizer` a NFD y quitar los diacríticos en los dos
-lados de la comparación.
-
-**El reintento del token de push no existe dentro del proceso.** Si
-`registrar()` falla por falta de red, el `distinctUntilChanged` del disparador
-impide volver a intentarlo hasta el siguiente arranque con sesión. Pasó de
-verdad en la primera prueba, con el backend apagado. El patrón robusto ya está
-escrito en `data/escaneos` (WorkManager + `NetworkType.CONNECTED`): es copiar
-la forma. **Sin decidir** si merece la pena, pero no es una decisión: es un
-pendiente.
-
-**Los `@Query` de `CatalogoApi` no se usan.** El filtrado pasó a ser local, así
-que `categoria_id` y `buscar` viajan siempre nulos. Los dejé "para cuando el
-catálogo crezca", y eso es una excusa: hoy son dos parámetros muertos en una
-firma, y el día que haya paginación de verdad habrá que rediseñar la llamada
-entera, no reutilizar estos. Borrarlos cuesta dos líneas.
-
-**La inconsistencia del envoltorio en el backend.** `GET auth/me` devuelve el
-usuario **pelado**, y `POST auth/completar-perfil` y `POST
-auth/postular-repartidor` lo devuelven **envuelto en `{usuario}`**. El cliente
-tiene dos DTO de respuesta para el mismo objeto por eso. No hay ninguna razón:
-se escribieron en momentos distintos. Es del backend, se arregla en el backend,
-y cuesta un `UsuarioResponse` consistente más tocar los tres sitios del cliente.
 
 **La mezcla de español e inglés en los nombres.** Los paquetes son mayoría
 inglés (`session`, `push`, `realtime`, `remote`, `client`, `courier`) con dos en
@@ -1988,13 +1975,18 @@ a mitad de tesis** — pero que el coste sea alto no lo convierte en una decisi�
 de diseño. Está sin decidir, y la dirección es cuestión de gusto: hay que
 elegirla y aplicarla de una pasada.
 
+**R8 está activado pero no verificado en ejecución.** `assembleRelease`
+compila y `missing_rules.txt` ya no se genera, pero eso solo prueba que R8 no
+*aborta*. Lo que R8 rompe —un DTO que deja de deserializar, una clase que se
+instancia por reflexión y ya no está— **se ve al ejecutar el APK de release**,
+no al compilarlo. Hasta que no haya un APK firmado corriendo en el celular con
+el flujo completo, esto está a medias. No es una decisión: es la mitad de la
+tarea.
+
 **El mapa del campus es provisional.** `assets/mapa_campus.webp` (3778×3191) es
 **lossy**, y para texto y líneas finas conviene lossless. Y lo importante: los
 pines guardados son **porcentajes de ESA imagen**. Si cambia el encuadre, los
 pines viejos apuntan a otro sitio y hay que actualizar `RELACION_MAPA`.
-
-**`kotlinx-serialization-json` está en `1.12.0-RC`.** Hay que comprobar si ya
-salió la estable y subir.
 
 ---
 
@@ -2018,7 +2010,24 @@ que no tenerla.
 | Los intervalos de refresco 10/10/15/15 escritos a mano | 7/11/2026 |
 | Los pines del mapa enviados con el ruido del `Float` | 7/11/2026 |
 | Los estados que se solapaban en el Tablero (`cargaFallida`) | 7/11/2026 |
+| El 500 por falta de stock, ahora `ValidationException` -> 422 | 7/11/2026 |
+| El buscador ignorando tildes (`util/Texto.kt`, NFD + `\p{Mn}`) | 7/11/2026 |
+| El reintento del token de push (WorkManager + `NetworkType.CONNECTED`) | 7/11/2026 |
+| Los `@Query` muertos de `CatalogoApi` | 7/11/2026 |
+| El envoltorio `{usuario}`: los tres endpoints devuelven el usuario pelado | 7/11/2026 |
+| `expo_push_token` -> `fcm_token` (migración que solo renombra) | 7/11/2026 |
+| `GET productos/{producto}` y `GET repartidor/mis-viajes` (rutas muertas) | 7/11/2026 |
+| El canal `repartidores` público -> `PrivateChannel` | 7/11/2026 |
+| `kotlinx-serialization-json` a la estable `1.12.0` | 7/11/2026 |
+| R8 activado en release (a nivel de build; ver §21.2) | 7/11/2026 |
 | Validación del dominio institucional en `auth/microsoft` | 29/10/2026 |
+
+Una nota sobre el reintento del token de push: `olvidarLocal()` tiene que
+**cancelar el trabajo encolado** (`cancelUniqueWork`). Sin eso, un reintento
+pendiente al cerrar sesión se ejecutaría al volver la red y volvería a atar ese
+teléfono al usuario que acaba de salir. Y la política es `REPLACE`, no `KEEP`
+como en `escaneos`: allí cada escaneo pendiente es un dato distinto que hay que
+conservar, aquí solo importa el último usuario que falta por registrar.
 
 Dos notas sobre el arreglo de la carrera, porque lo intuitivo no funciona:
 **PostgreSQL no admite `FOR UPDATE` junto a una función de agregado**, así que
@@ -2033,16 +2042,32 @@ Están en `README.md` con más detalle.
 
 | # | Qué | Estado |
 |---|---|---|
-| 0 | Canal `repartidores` público | Abierto, aceptado (§21.1) |
+| 0 | Canal `repartidores` público | **Cerrado** el 7/11/2026 (`PrivateChannel`) |
 | 1 | Validación de dominio en `auth/microsoft` | **Hecho** el 29/10/2026 |
 | 2 | Huella de firma del APK de entrega en Azure | **Pendiente** |
-| 3 | Reglas de R8 para release | **Pendiente** (`optimization.enable = false`) |
+| 3 | Reglas de R8 para release | **Hecho en el build**, sin verificar en ejecución (§21.2) |
 | 4 | No registrar el deep link de Payphone | Correcto hoy |
 
-El 2 y el 3 son los que pueden dejar la app inservible el día de la entrega: sin
-la huella, el login de Microsoft falla en el APK firmado aunque funcione en
-debug; sin reglas de R8, la serialización y los DTO se pueden romper al
-minificar.
+El 2 es el que puede dejar la app inservible el día de la entrega: sin la
+huella, el login de Microsoft falla en el APK firmado aunque funcione en debug.
+El 3 ya no es un agujero abierto, pero sí media tarea: R8 compila, y lo que
+rompe se ve al ejecutar.
+
+Las reglas propias viven en `app/src/release/keepRules/msal-tink.keep`, y son
+solo cinco `-dontwarn` de `com.google.crypto.tink`, que `nimbus-jose-jwt`
+(dependencia de MSAL) referencia para Ed25519 y XChaCha20 sin que estén en el
+classpath, porque el login de Microsoft firma con **RSA**. Todo lo demás lo
+aportan las librerías en su `META-INF/proguard`: de las 100 secciones de
+`configuration.txt`, 99 no son nuestras. `pusher-java-client` incluida, con los
+`-keep` de las clases que deserializa con Gson.
+
+Tres trampas del DSL de AGP 9.3.3, porque ahí se fue el tiempo:
+`optimization.keepRules { file("...") }` **no añade reglas propias** (la
+interfaz `KeepRules` no tiene ningún `file()`: eso resolvía al `Project.file()`
+de Gradle y el bloque descartaba el resultado, compilando sin avisar); el sitio
+correcto es la **carpeta** `app/src/release/keepRules/`; y dentro, la extensión
+tiene que ser **`.keep`**, no `.pro`. Para escribir reglas, el método es
+activar sin ninguna, compilar, y leer el `missing_rules.txt` que genera AGP.
 
 ---
 
