@@ -44,6 +44,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.util.aDinero
+import ec.uleam.fcvt.agromarket.util.INTERVALO_REFRESCO
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,7 +62,7 @@ fun TableroScreen(
     LaunchedEffect(Unit) {
         while (true) {
             viewModel.cargar()
-            delay(10_000)
+            delay(INTERVALO_REFRESCO)
         }
     }
 
@@ -96,24 +97,23 @@ fun TableroScreen(
                     onIrAViajeActual = onIrAViajeActual
                 )
 
-                estado.disponibles.isEmpty() -> Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("🛵", fontSize = 56.sp)
-                    Text(
-                        text = "No hay viajes disponibles",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Aparecerán aquí en cuanto el admin apruebe un pedido con delivery",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 32.dp)
-                    )
-                }
+                // Lista vacia: hay que distinguir "no hay viajes" de "no se
+                // pudieron cargar". Antes se afirmaba lo primero aunque la
+                // peticion hubiera fallado, y chocaba con el snackbar del
+                // error. Mismo criterio que CatalogoScreen.
+                estado.disponibles.isEmpty() -> EstadoSinLista(
+                    icono = if (estado.cargaFallida) "📡" else "🛵",
+                    titulo = if (estado.cargaFallida) {
+                        "No se pudieron cargar los viajes"
+                    } else {
+                        "No hay viajes disponibles"
+                    },
+                    detalle = if (estado.cargaFallida) {
+                        "Revisa tu conexión y desliza hacia abajo para reintentar."
+                    } else {
+                        "Aparecerán aquí en cuanto el admin apruebe un pedido con delivery"
+                    }
+                )
 
                 else -> LazyColumn(
                     contentPadding = PaddingValues(16.dp),
@@ -157,6 +157,27 @@ fun TableroScreen(
             dismissButton = {
                 TextButton(onClick = { pedidoAConfirmar = null }) { Text("Cancelar") }
             }
+        )
+    }
+}
+
+// Un solo sitio para los dos estados sin lista: asi no pueden pintarse a la
+// vez ni se duplica el Column de centrado.
+@Composable
+private fun EstadoSinLista(icono: String, titulo: String, detalle: String) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(icono, fontSize = 56.sp)
+        Text(text = titulo, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = detalle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 32.dp)
         )
     }
 }

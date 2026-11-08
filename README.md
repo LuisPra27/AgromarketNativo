@@ -40,6 +40,8 @@ El tráfico http sin cifrar está permitido **solo en debug** (`app/src/debug/An
 
 - `CLAUDE.md` — contexto, convenciones, decisiones y estado del avance.
 - `GUIA.md` — los pasos de la migración por áreas, con las trampas de cada uno.
+- `ARQUITECTURA.md` — cómo funciona el código hoy: qué hace cada pieza, quién la
+  llama y por qué está escrita así. Para retomar el proyecto sin releerlo entero.
 
 ## Seguridad a verificar antes de la entrega
 

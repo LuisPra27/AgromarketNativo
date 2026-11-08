@@ -5,12 +5,6 @@ import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 
 @Serializable
-data class LoginRequest(
-    val correo: String,
-    val clave: String
-)
-
-@Serializable
 data class LoginResponse(
     val token: String,
     val usuario: UsuarioDto
@@ -33,7 +27,9 @@ data class UsuarioDto(
 data class ApiErrorDto(
     val message: String? = null,
     val errors: Map<String, List<String>>? = null
-)@Serializable
+)
+
+@Serializable
 data class MensajeDto(
     val message: String? = null
 )

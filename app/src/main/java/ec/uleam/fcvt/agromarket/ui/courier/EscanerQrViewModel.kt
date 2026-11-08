@@ -6,7 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import ec.uleam.fcvt.agromarket.data.escaneos.EscaneoPendiente
 import ec.uleam.fcvt.agromarket.data.escaneos.EscaneosPendientesRepository
 import ec.uleam.fcvt.agromarket.data.escaneos.SincronizacionEscaneos
-import ec.uleam.fcvt.agromarket.data.remote.PedidoApi
+import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.CompletarEntregaRequest
 import ec.uleam.fcvt.agromarket.util.aDinero
@@ -36,7 +36,7 @@ data class EscanerUiState(
 @HiltViewModel
 class EscanerQrViewModel @Inject constructor(
     private val repartidorApi: RepartidorApi,
-    private val pedidoApi: PedidoApi,
+    private val configuraciones: ConfiguracionesRepository,
     private val escaneosPendientes: EscaneosPendientesRepository,
     private val sincronizacion: SincronizacionEscaneos,
     private val json: Json
@@ -52,9 +52,7 @@ class EscanerQrViewModel @Inject constructor(
         sincronizacion.programar()
 
         viewModelScope.launch {
-            incentivo = runCatching { pedidoApi.configuracionesPublicas() }
-                .getOrNull()
-                ?.incentivoRepartidor
+            incentivo = configuraciones.obtener()?.incentivoRepartidor
         }
 
         viewModelScope.launch {

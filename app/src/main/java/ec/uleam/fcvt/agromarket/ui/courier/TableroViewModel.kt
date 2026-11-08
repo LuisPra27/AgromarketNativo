@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ec.uleam.fcvt.agromarket.data.realtime.EventoRealtime
 import ec.uleam.fcvt.agromarket.data.realtime.RealtimeClient
-import ec.uleam.fcvt.agromarket.data.remote.PedidoApi
+import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.util.mensajeApi
@@ -24,6 +24,9 @@ data class TableroUiState(
     val incentivo: BigDecimal? = null,
     val cargandoInicial: Boolean = true,
     val refrescando: Boolean = false,
+    // Separada de "error" a proposito: ese se vacia en cuanto el snackbar se
+    // ve, asi que no sirve para saber si la ultima carga fallo.
+    val cargaFallida: Boolean = false,
     val aceptandoId: Int? = null,
     val error: String? = null,
     val mensaje: String? = null
@@ -32,7 +35,7 @@ data class TableroUiState(
 @HiltViewModel
 class TableroViewModel @Inject constructor(
     private val repartidorApi: RepartidorApi,
-    private val pedidoApi: PedidoApi,
+    private val configuraciones: ConfiguracionesRepository,
     private val realtimeClient: RealtimeClient,
     private val json: Json
 ) : ViewModel() {
@@ -42,9 +45,7 @@ class TableroViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val incentivo = runCatching { pedidoApi.configuracionesPublicas() }
-                .getOrNull()
-                ?.incentivoRepartidor
+            val incentivo = configuraciones.obtener()?.incentivoRepartidor
             _estado.update { it.copy(incentivo = incentivo) }
         }
 
@@ -73,20 +74,34 @@ class TableroViewModel @Inject constructor(
                 val disponibles = if (viaje == null) repartidorApi.disponibles() else emptyList()
 
                 _estado.update {
+                    // "error" NO se toca aqui: lo vacia limpiarAvisos cuando el
+                    // snackbar ya se ha visto. Ponerlo a null borraba el aviso
+                    // de "otro repartidor se adelanto", porque aceptar() llama
+                    // a cargar() justo despues de fallar.
                     it.copy(
                         viajeActivo = viaje,
                         disponibles = disponibles,
                         cargandoInicial = false,
                         refrescando = false,
-                        error = null
+                        cargaFallida = false
                     )
                 }
             } catch (e: Exception) {
                 _estado.update {
+                    // Si ya hay algo en pantalla, el fallo va al snackbar: la
+                    // lista vieja sigue siendo util. Si no hay nada, lo cuenta
+                    // la propia pantalla y el snackbar seria un duplicado...
+                    // que ademas saltaria cada 10 s por el refresco automatico.
+                    val hayAlgoEnPantalla = it.viajeActivo != null || it.disponibles.isNotEmpty()
                     it.copy(
                         cargandoInicial = false,
                         refrescando = false,
-                        error = e.mensajeApi(json, "No se pudieron cargar los viajes.")
+                        cargaFallida = true,
+                        error = if (hayAlgoEnPantalla) {
+                            e.mensajeApi(json, "No se pudieron cargar los viajes.")
+                        } else {
+                            null
+                        }
                     )
                 }
             }

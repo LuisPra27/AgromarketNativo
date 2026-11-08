@@ -45,12 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ec.uleam.fcvt.agromarket.data.remote.dto.EstadoPedido
+import androidx.compose.ui.graphics.Color
 import ec.uleam.fcvt.agromarket.data.remote.dto.MetodoEntrega
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.ui.components.color
 import ec.uleam.fcvt.agromarket.ui.components.etiqueta
 import ec.uleam.fcvt.agromarket.util.aDinero
 import ec.uleam.fcvt.agromarket.util.generarQr
+import ec.uleam.fcvt.agromarket.util.INTERVALO_REFRESCO
 import kotlinx.coroutines.delay
 
 // La línea de tiempo del pedido. pendiente_pago, rechazado y cancelado quedan fuera a propósito.
@@ -82,7 +84,7 @@ fun SeguimientoPedidoScreen(
         if (estado.esEstadoFinal) return@LaunchedEffect
         while (true) {
             viewModel.cargar(pedidoId)
-            delay(10_000)
+            delay(INTERVALO_REFRESCO)
         }
     }
 
@@ -131,8 +133,28 @@ fun SeguimientoPedidoScreen(
         ) {
             Cabecera(pedido)
 
-            if (pedido.codigoQrHash != null && pedido.estado in ESTADOS_CON_QR) {
+            // El QR SOLO sirve en delivery. En un pedido de retiro nadie acepta
+            // el viaje, asi que repartidor_id queda null y el complete del
+            // backend exige que el que escanea sea el repartidor asignado: el
+            // escaneo daria 403 siempre. Mostrarlo era ofrecer un codigo
+            // imposible de usar.
+            if (pedido.metodoEntrega == MetodoEntrega.DELIVERY &&
+                pedido.codigoQrHash != null &&
+                pedido.estado in ESTADOS_CON_QR
+            ) {
                 TarjetaQr(pedidoId = pedido.id, hash = pedido.codigoQrHash)
+            }
+
+            if (pedido.metodoEntrega == MetodoEntrega.RETIRO &&
+                pedido.estado == EstadoPedido.LISTO_PARA_DELIVERY
+            ) {
+                TarjetaAviso(
+                    titulo = "🏪 Listo para retirar",
+                    detalle = "Tu pedido ya está preparado. Acércate al punto de " +
+                            "venta del Agromarket para retirarlo.",
+                    contenedor = MaterialTheme.colorScheme.secondaryContainer,
+                    contenido = MaterialTheme.colorScheme.onSecondaryContainer
+                )
             }
 
             when (pedido.estado) {
@@ -146,7 +168,7 @@ fun SeguimientoPedidoScreen(
                     detalle = pedido.motivoCancelacion ?: "El pedido fue cancelado por el administrador."
                 )
 
-                else -> LineaDeTiempo(pedido.estado)
+                else -> LineaDeTiempo(pedido.estado, pedido.metodoEntrega)
             }
 
             TarjetaProductos(pedido)
@@ -231,12 +253,20 @@ private fun TarjetaQr(pedidoId: Int, hash: String) {
 }
 
 @Composable
-private fun TarjetaAviso(titulo: String, detalle: String) {
+private fun TarjetaAviso(
+    titulo: String,
+    detalle: String,
+    // Rojo por defecto, porque los dos primeros usos son rechazo y
+    // cancelacion. El aviso de "listo para retirar" es una buena noticia y
+    // pide el color de marca.
+    contenedor: Color = MaterialTheme.colorScheme.errorContainer,
+    contenido: Color = MaterialTheme.colorScheme.onErrorContainer
+) {
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer
+            containerColor = contenedor,
+            contentColor = contenido
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -253,8 +283,13 @@ private fun TarjetaAviso(titulo: String, detalle: String) {
 }
 
 @Composable
-private fun LineaDeTiempo(estadoActual: EstadoPedido) {
-    val indiceActual = PASOS.indexOf(estadoActual)
+private fun LineaDeTiempo(estadoActual: EstadoPedido, metodo: MetodoEntrega) {
+    // En un pedido de retiro nunca hay un repartidor en camino, así que ese
+    // paso no debe aparecer ni como pendiente.
+    val pasos = if (metodo == MetodoEntrega.DELIVERY) PASOS
+    else PASOS.filterNot { it == EstadoPedido.EN_CAMINO }
+
+    val indiceActual = pasos.indexOf(estadoActual)
 
     Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier
@@ -268,7 +303,7 @@ private fun LineaDeTiempo(estadoActual: EstadoPedido) {
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            PASOS.forEachIndexed { indice, paso ->
+            pasos.forEachIndexed { indice, paso ->
                 val completado = indiceActual >= 0 && indice <= indiceActual
                 val esActual = indice == indiceActual
                 val colorPunto = if (completado) paso.color else MaterialTheme.colorScheme.surfaceVariant
@@ -281,7 +316,7 @@ private fun LineaDeTiempo(estadoActual: EstadoPedido) {
                                 .clip(CircleShape)
                                 .background(colorPunto)
                         )
-                        if (indice < PASOS.lastIndex) {
+                        if (indice < pasos.lastIndex) {
                             Box(
                                 modifier = Modifier
                                     .width(2.dp)
@@ -297,7 +332,7 @@ private fun LineaDeTiempo(estadoActual: EstadoPedido) {
                     Spacer(Modifier.width(12.dp))
 
                     Text(
-                        text = paso.etiqueta,
+                        text = paso.etiqueta(metodo),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = if (esActual) FontWeight.Bold else FontWeight.Normal,
                         color = if (completado) MaterialTheme.colorScheme.onSurface

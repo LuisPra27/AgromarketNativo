@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Pedido;
 use App\Models\Producto;
+use App\Models\Usuario;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,15 @@ class PedidoController extends Controller
         $path = $request->file('comprobante')->store('comprobantes', 'public');
 
         $pedido = DB::transaction(function () use ($request, $path) {
+            // Se bloquea la fila del cliente ANTES de calcular su número de
+            // orden. numero_orden_cliente sale de un max()+1, así que dos
+            // pedidos simultáneos del mismo cliente leerían el mismo máximo y
+            // se llevarían el mismo número. No se puede bloquear con
+            // lockForUpdate sobre el propio max(): PostgreSQL no admite
+            // FOR UPDATE junto a una función de agregado. Bloquear al cliente
+            // serializa solo sus pedidos y no estorba a los demás.
+            Usuario::where('id', $request->user()->id)->lockForUpdate()->first();
+
             // Calcular total
             $total = 0;
             $items = [];

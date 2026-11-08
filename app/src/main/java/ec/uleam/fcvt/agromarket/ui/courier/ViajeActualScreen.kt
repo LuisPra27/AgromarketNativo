@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.ui.components.MapaCampus
 import ec.uleam.fcvt.agromarket.util.aDinero
+import ec.uleam.fcvt.agromarket.util.INTERVALO_REFRESCO
 import kotlinx.coroutines.delay
 import java.math.BigDecimal
 
@@ -52,7 +53,7 @@ fun ViajeActualScreen(
     LaunchedEffect(Unit) {
         while (true) {
             viewModel.cargar()
-            delay(15_000)
+            delay(INTERVALO_REFRESCO)
         }
     }
 

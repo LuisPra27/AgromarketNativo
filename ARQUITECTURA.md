@@ -1,0 +1,2077 @@
+# Agromarket FCVT — cómo funciona el código
+
+Documento de referencia para retomar el proyecto sin releerlo entero. Describe
+**qué hace cada pieza, quién la llama y por qué está escrita así**.
+
+- `CLAUDE.md` → contexto, decisiones y bitácora de avance.
+- `GUIA.md` → los pasos de la migración, en orden, con sus trampas.
+- **Este archivo** → el código tal como está hoy, por capas.
+
+Última revisión: 7 de noviembre de 2026, leyendo el repo completo
+(74 archivos Kotlin / 6.488 líneas, más el backend Laravel).
+
+---
+
+## Índice
+
+1. [Mapa de un minuto](#1-mapa-de-un-minuto)
+2. [Las tres piezas y cómo se hablan](#2-las-tres-piezas-y-cómo-se-hablan)
+3. [Arranque: qué corre primero](#3-arranque-qué-corre-primero)
+4. [Capa de red](#4-capa-de-red)
+5. [DTOs y serialización](#5-dtos-y-serialización)
+6. [Sesión: el corazón de la app](#6-sesión-el-corazón-de-la-app)
+7. [Login con Microsoft](#7-login-con-microsoft)
+8. [Navegación: dos modos, dos NavHost](#8-navegación-dos-modos-dos-navhost)
+9. [Catálogo y carrito](#9-catálogo-y-carrito)
+10. [Checkout](#10-checkout)
+11. [Mis pedidos y seguimiento](#11-mis-pedidos-y-seguimiento)
+12. [Perfil y postulación](#12-perfil-y-postulación)
+13. [Modo repartidor](#13-modo-repartidor)
+14. [Notificaciones push (FCM)](#14-notificaciones-push-fcm)
+15. [Tiempo real (Reverb)](#15-tiempo-real-reverb)
+16. [Utilidades y componentes compartidos](#16-utilidades-y-componentes-compartidos)
+17. [El backend](#17-el-backend)
+18. [Ciclo de vida completo de un pedido](#18-ciclo-de-vida-completo-de-un-pedido)
+19. [Entorno de desarrollo](#19-entorno-de-desarrollo)
+20. [Mapa de archivos](#20-mapa-de-archivos)
+21. [Decisiones y deuda](#21-decisiones-y-deuda)
+
+---
+
+## 1. Mapa de un minuto
+
+Si solo lees una sección, que sea esta.
+
+**La app tiene un único punto de decisión**: `MainActivity.Raiz()` mira
+`EstadoSesion` y dibuja una de cuatro cosas: rueda de carga, login, completar
+perfil, o la app entera. No hay rutas de login en el NavHost; el estado de
+sesión *es* el enrutador de ese primer nivel.
+
+**El modo repartidor no es un destino, es un modo.** Hay dos NavHost
+independientes (`NavegacionCliente` y `NavegacionRepartidor`), cada uno con su
+propia pila, y `MainActivity` alterna entre ellos con un booleano.
+
+**Todo lo compartido vive en `data/` como `@Singleton` de Hilt** y se expone con
+`StateFlow`: la sesión, el carrito, el cliente de WebSocket, el token de push.
+Las pantallas nunca hablan entre ellas; hablan con esos repositorios.
+
+**Ningún ViewModel guarda estado que otro necesite.** El balance del repartidor,
+por ejemplo, se *deriva* de la sesión en dos sitios (Perfil y Billetera), así
+que no pueden mostrar números distintos.
+
+**El backend es la autoridad.** La app replica reglas (stock, quién puede
+postular) solo para no ofrecer botones que fallarían; la validación de verdad
+está siempre en Laravel.
+
+---
+
+## 2. Las tres piezas y cómo se hablan
+
+```
+┌─────────────────────────┐
+│   App Android (Kotlin)  │
+│  Compose + Hilt + MVVM  │
+└───┬──────────┬──────┬───┘
+    │ HTTPS    │ WS   │ FCM (entrante)
+    │ /api/    │ 8080 │
+┌───▼──────────▼───┐  │   ┌──────────────────┐
+│  Laravel 13      │  │   │ Firebase Cloud   │
+│  Sanctum         │  └───│   Messaging      │
+│  + Filament      │──────▶ (saliente)      │
+└───┬──────────────┘      └──────────────────┘
+    │                 ┌──────────────┐
+    ├─────────────────│ Reverb (WS)  │
+    │                 └──────────────┘
+┌───▼───────────┐
+│  PostgreSQL   │  puerto 5433 en el host
+└───────────────┘
+```
+
+Cuatro canales de comunicación, y conviene no confundirlos porque **cada uno
+transporta cosas distintas**:
+
+| Canal | Dirección | Qué lleva | Si se cae |
+|---|---|---|---|
+| **HTTP `/api/`** | app → backend | Todo lo que la app pide o envía | La app no funciona |
+| **Reverb (WebSocket)** | backend → app | "Mira otra vez", sin datos útiles | Nada se rompe; la app usa polling |
+| **FCM** | backend → app | Avisos cuando la app está cerrada | No hay notificaciones |
+| **Filament (web)** | navegador del admin | Aprobar pedidos y postulaciones | No se puede administrar |
+
+El dato importante: **el tiempo real y el push son opcionales**. Si los dos
+fallan, la app sigue siendo usable porque cada pantalla que necesita datos
+frescos los pide por HTTP en un bucle. Eso fue deliberado.
+
+---
+
+## 3. Arranque: qué corre primero
+
+El orden importa y no es obvio, porque hay tres inicializadores que no se ven
+en el código de la app.
+
+### 3.1 `AgromarketApp` — `AgromarketApp.kt`
+
+Anotada con `@HiltAndroidApp` y registrada en el manifest con `android:name`.
+Sin eso, Hilt no genera nada y la app revienta al primer `@Inject`.
+
+Hace dos cosas:
+
+1. **Crea el canal de notificaciones** `"pedidos"` en `onCreate`. Desde API 26
+   toda notificación pertenece a un canal, y **si el canal no existe la
+   notificación se descarta en silencio** — sin error, sin log. Crearlo es
+   idempotente, así que se ejecuta en cada arranque sin problema.
+   > Trampa: la importancia de un canal **solo se puede bajar** una vez creado
+   > en el dispositivo. Si subes `IMPORTANCE_HIGH` a algo mayor, el sistema
+   > ignora el cambio hasta que el usuario desinstale la app.
+
+2. **Implementa `Configuration.Provider`** y entrega una `HiltWorkerFactory`.
+   Esto es lo que permite que `SincronizarEscaneosWorker` reciba dependencias
+   inyectadas. Va emparejado con una línea del manifest que **quita el
+   inicializador automático de WorkManager**; si falta una de las dos cosas, la
+   app compila y falla en ejecución.
+
+### 3.2 Los inicializadores invisibles
+
+- **`FirebaseInitProvider`** — lo mete el SDK de Firebase por manifest merger.
+  Arranca Firebase antes que tu `Application`. Es independiente del
+  `InitializationProvider` de androidx.startup, y por eso quitar solo el nodo
+  de WorkManager no rompe FCM. Quitar el provider entero **sí dejaría FCM
+  muerto sin un solo error**.
+- **`installSplashScreen()`** — en `MainActivity.onCreate`, **antes** de
+  `super.onCreate()`. Tiene que engancharse al arranque de la ventana.
+
+### 3.3 `MainActivity` — `MainActivity.kt`
+
+`@AndroidEntryPoint`, `launchMode="singleTop"`. Una sola Activity para toda la
+app; Compose hace el resto.
+
+`Raiz()` es el único `when` sobre `EstadoSesion`:
+
+| Estado | Qué dibuja |
+|---|---|
+| `Cargando` | `PantallaCargando()` — rueda, mientras DataStore se lee |
+| `SinSesion` | `LoginScreen()` |
+| `PerfilIncompleto` | `CompletarPerfilScreen()` — entró con Microsoft pero no tiene cédula |
+| `Activa` | Pide permiso de notificaciones y dibuja uno de los dos NavHost |
+
+En la rama `Activa` viven tres piezas de estado:
+
+```kotlin
+var enModoRepartidor by rememberSaveable { mutableStateOf(false) }
+val esRepartidor = actual.usuario.estadoRepartidor == EstadoRepartidor.APROBADO
+var destinoPush by rememberDestinoPush()
+```
+
+`rememberSaveable` sobrevive a la rotación; `esRepartidor` es la guarda (sin
+ella, cualquiera entraría al modo repartidor).
+
+### 3.4 `rememberDestinoPush()` — el detalle fino
+
+Vigila el `Intent` de la Activity por **dos caminos**, porque son dos
+situaciones distintas:
+
+- **App cerrada** → el Intent llega en `actividad.intent` al construirse.
+- **App viva** → llega por `onNewIntent`, escuchado con `addOnNewIntentListener`
+  dentro de un `DisposableEffect`.
+
+Y **vacía los extras** con `replaceExtras(null)` justo después de leerlos. Sin
+eso, una rotación o una recreación del proceso volvería a abrir el mismo
+pedido, porque el Intent original sigue ahí.
+
+El patrón: **`MainActivity` solo decide el modo**; el NavHost correspondiente
+navega y avisa con `onDestinoConsumido()`, que pone el estado en `null`. Sin ese
+`null`, el `LaunchedEffect` volvería a disparar.
+
+---
+
+## 4. Capa de red
+
+### 4.1 De dónde sale la URL — `app/build.gradle.kts`
+
+No hay ninguna URL escrita en el código Kotlin. Todo sale de
+`local.properties` → `BuildConfig` en tiempo de compilación:
+
+```properties
+API_HOST=http://192.168.X.X:8000     # celular físico: la IP de la PC en la WiFi
+API_HOST=http://10.0.2.2:8000        # emulador: 10.0.2.2 es "el host" desde el emulador
+```
+
+**Si `API_HOST` falta, el build falla a propósito.** El Expo tenía IPs de
+respaldo escritas en `api.ts` y eso hacía que la app se conectara a una IP
+vieja de otra persona sin avisar.
+
+Y el detalle que evita un bug entero: **`WS_HOST` se *deriva* de `API_HOST`**,
+no es otra propiedad.
+
+```kotlin
+import java.net.URI
+val wsHost: String = URI(apiHost).host ?: error("API_HOST no tiene un host válido")
+```
+
+En el Expo eran dos variables independientes (`EXPO_PUBLIC_API_URL` y
+`EXPO_PUBLIC_WS_HOST`) y se desincronizaban: el HTTP funcionaba y el tiempo real
+apuntaba a una IP muerta, fallando en silencio. Derivándolo, es imposible.
+
+> Trampa de Gradle: en el Kotlin DSL no se puede escribir `java.net.URI`
+> inline, porque `java` resuelve a la extensión del plugin Java y no al
+> paquete. Hace falta el `import java.net.URI`.
+
+`WS_PORT` (8080) y `WS_KEY` (`agromarket-key`) tienen valor por defecto y se
+pueden sobreescribir desde `local.properties`.
+
+### 4.2 `NetworkModule` — `di/NetworkModule.kt`
+
+Módulo de Hilt en `SingletonComponent`. Provee cinco cosas:
+
+| Provee | Configuración relevante |
+|---|---|
+| `Json` | `ignoreUnknownKeys = true`, `coerceInputValues = true` |
+| `OkHttpClient` | timeouts de 10 s, `AuthInterceptor`, logging **solo en debug** |
+| `Retrofit` | base `{API_HOST}/api/` + convertidor de kotlinx.serialization |
+| `AuthApi`, `CatalogoApi`, `PedidoApi`, `RepartidorApi` | `retrofit.create(...)` |
+
+Dos reglas que hay que respetar al añadir endpoints:
+
+- **La base termina en `/`** y las rutas de `@GET`/`@POST` **no llevan `/`
+  inicial**. Una ruta con barra inicial descartaría el `/api/` entero.
+- `ignoreUnknownKeys` significa que el backend puede añadir campos sin romper
+  la app. `coerceInputValues` hace que un `null` inesperado caiga al valor por
+  defecto en vez de lanzar excepción.
+
+### 4.3 El token: `TokenHolder` + `AuthInterceptor`
+
+```
+DataStore "sesion" ──(al arrancar)──▶ TokenHolder (@Volatile, en memoria)
+                                            │
+                                            ▼
+                               AuthInterceptor lee en cada petición
+```
+
+¿Por qué una copia en memoria y no leer DataStore? Porque **el interceptor es
+síncrono** y DataStore es `suspend`. `TokenHolder` es un `@Singleton` con un
+solo campo `@Volatile` (visible entre hilos sin sincronización extra).
+
+`AuthInterceptor` hace tres cosas por petición:
+1. Añade `Accept: application/json` — sin esto Laravel devuelve HTML en los
+   errores y el parseo falla.
+2. Añade `Authorization: Bearer ...` si hay token.
+3. **Si la respuesta es 401, llama a `sessionEvents.notificarSesionExpirada()`.**
+
+### 4.4 `SessionEvents` — el 401 que cierra la sesión de verdad
+
+Un `@Singleton` con un `SharedFlow<Unit>`. Existe para romper una dependencia
+circular: el interceptor no puede depender de `SessionRepository`, porque el
+repositorio depende de `AuthApi`, que depende del cliente HTTP, que depende del
+interceptor.
+
+El flujo: interceptor emite → `SessionRepository.init` lo recoge → llama a
+`limpiarLocal()` → el estado pasa a `SinSesion` → `MainActivity` dibuja el login.
+
+> Esto arregla un fallo del Expo: allí el 401 borraba el almacenamiento pero
+> dejaba la UI con sesión, así que el usuario seguía viendo pantallas que ya
+> no cargaban nada.
+
+### 4.5 Los cuatro contratos de API
+
+**`AuthApi`** — sesión, perfil y postulación.
+
+| Método | Ruta | Nota |
+|---|---|---|
+| `microsoft` | `POST auth/microsoft` | El login real, y el único |
+| `me` | `GET auth/me` | Devuelve el usuario **sin envoltorio** |
+| `logout` | `POST auth/logout` | |
+| `completarPerfil` | `POST auth/completar-perfil` | **Sí** envuelve: `{usuario}` |
+| `facultades` | `GET facultades` | Público |
+| `postularRepartidor` | `POST auth/postular-repartidor` | Devuelve `{usuario}` |
+| `registrarPushToken` | `POST auth/push-token` | La clave sigue siendo `expo_push_token` |
+
+> La inconsistencia de envoltorio (`me` suelto, `completar-perfil` envuelto) es
+> del backend. La app la respeta en lugar de normalizarla, para no inventar una
+> capa de traducción por un caso.
+
+**`CatalogoApi`** — `GET productos` (con `categoria_id` y `buscar` opcionales,
+que Retrofit omite si son `null`) y `GET categorias`.
+
+> Los dos `@Query` **ya no se usan**: el filtrado pasó a ser local (§9). Se
+> dejaron porque harán falta si el catálogo crece a miles de productos.
+
+**`PedidoApi`** — `pedidos`, `pedidos/{id}`, `configuraciones/publicas`, y el
+`crearPedido` multipart (§10).
+
+**`RepartidorApi`** — `disponibles`, `viajeActual`, `misLiquidaciones`,
+`aceptar`, `completar`.
+
+> `viajeActual()` devuelve `PedidoDto?` **nullable**, porque el backend manda
+> `null` literal cuando no hay viaje, no un 404.
+
+---
+
+## 5. DTOs y serialización
+
+Tres problemas reales y cómo se resuelven.
+
+### 5.1 Los montos llegan como texto
+
+Laravel serializa `decimal` como **string**: el total viene como `"12.50"`, no
+como número. Un `BigDecimal` normal no lo parsea.
+
+`FlexibleBigDecimalSerializer` (`dto/FlexibleBigDecimalSerializer.kt`) lee el
+elemento JSON crudo y toma su `.content`, así que acepta las dos formas. Hay dos
+versiones:
+
+- `FlexibleBigDecimalSerializer` → para montos que siempre vienen (`total`,
+  `precio`, `balance`, `subtotal`).
+- `FlexibleBigDecimalNullableSerializer` → para los que pueden faltar
+  (`pin_x`, `pin_y`, `costo_delivery`, `incentivo_repartidor`).
+
+**Por qué `BigDecimal` y no `Double`:** son dinero. La suma de decimales en
+coma flotante arrastra error, y un total mal redondeado en una tesis sobre
+comercio es un problema que se ve en la defensa.
+
+### 5.2 Los enums no pueden romperse
+
+`dto/Enums.kt` — los tres enums tienen un valor **`DESCONOCIDO` al final**:
+
+```kotlin
+@Serializable
+enum class EstadoPedido {
+    @SerialName("pendiente_pago") PENDIENTE_PAGO,
+    // ...
+    DESCONOCIDO
+}
+```
+
+Combinado con `coerceInputValues = true`, **un estado nuevo en el backend no
+revienta la lista de pedidos**: cae en `DESCONOCIDO` y se muestra como "Estado
+no reconocido". Sin esto, añadir un estado en Laravel rompería la app ya
+instalada en los teléfonos.
+
+`PENDIENTE_PAGO` y `CANCELADO` existen porque están en la base de datos
+(migración `add_payphone_a_pedidos`), aunque Payphone esté fuera del MVP: así
+los pedidos creados desde el Expo se leen bien.
+
+### 5.3 Casi todo puede ser null
+
+| Campo | Por qué puede faltar |
+|---|---|
+| `cedula`, `telefono` | Entró con Microsoft y no completó perfil |
+| `facultad` | No ha postulado a repartidor |
+| `imagen_url` | Producto sin foto |
+| `codigo_qr_hash` | El pedido no está aprobado todavía |
+| `punto_encuentro`, `pin_x`, `pin_y` | Es un pedido de retiro |
+| `motivo_cancelacion` | No está cancelado |
+| `cliente`, `repartidor`, `detalles` | Según lo que el endpoint haga `load()` |
+
+`cedula == null` es la que decide `PerfilIncompleto` vs `Activa`, así que no es
+un detalle cosmético: es el enrutador del arranque.
+
+### 5.4 `UsuarioDto` es el modelo, no hay capa de dominio
+
+Decisión consciente: `UsuarioDto` se usa directamente en `EstadoSesion` y en la
+UI, sin un `Usuario` de dominio aparte. Para un proyecto de este tamaño, esa
+capa extra sería ceremonia sin beneficio. Si el backend cambiara mucho, aquí es
+donde se sentiría.
+
+---
+
+## 6. Sesión: el corazón de la app
+
+`data/session/SessionRepository.kt` — 150 líneas, pero es el archivo más
+importante del proyecto. Si entiendes esto, entiendes la app.
+
+### 6.1 Qué es
+
+Un `@Singleton` que guarda la sesión en DataStore (`"sesion"`) y expone un
+`StateFlow<EstadoSesion>`. Nadie más decide si hay sesión.
+
+```kotlin
+sealed interface EstadoSesion {
+    data object Cargando                                  // leyendo DataStore
+    data object SinSesion                                 // mostrar login
+    data class PerfilIncompleto(val usuario: UsuarioDto)  // falta cédula
+    data class Activa(val usuario: UsuarioDto)            // todo listo
+}
+```
+
+Que sea `sealed` obliga al `when` de `MainActivity` a ser exhaustivo: añadir un
+estado nuevo **no compila** hasta que se decide qué dibujar.
+
+### 6.2 Los cuatro colectores de `init`
+
+Aquí está casi toda la coordinación de la app:
+
+```kotlin
+init {
+    alcance.launch { cargarSesion() }                         // (1)
+    alcance.launch { sessionEvents.sesionExpirada.collect {} } // (2)
+    alcance.launch { /* id de usuario → push + realtime */ }   // (3)
+    alcance.launch { /* eventos repartidor → refrescarUsuario */ } // (4)
+}
+```
+
+**(1) `cargarSesion()`** — lee token y usuario de DataStore. Si falta uno de los
+dos, `SinSesion`. Si el JSON guardado no se puede parsear, `limpiarLocal()`.
+Si está bien, **rellena el `TokenHolder`** y publica el estado.
+
+**(2) Sesión expirada** — el 401 del interceptor (§4.4) llama a `limpiarLocal()`.
+
+**(3) El disparador de push y WebSocket:**
+
+```kotlin
+estado.map { (it as? EstadoSesion.Activa)?.usuario?.id }
+    .distinctUntilChanged()
+    .collect { id ->
+        if (id != null) {
+            pushTokenRepository.registrar(id)
+            realtimeClient.conectar(id)
+        } else realtimeClient.desconectar()
+    }
+```
+
+Tres decisiones metidas en seis líneas:
+- **Vive aquí y no en la UI**, así que también se ejecuta cuando la app arranca
+  con una sesión ya guardada, sin que ninguna pantalla intervenga.
+- `map` al **id** + `distinctUntilChanged` evita remandar el token en cada
+  `actualizarUsuario()` (refrescar perfil, postular...).
+- Los usuarios en `PerfilIncompleto` **no** registran token ni conectan: no
+  pueden pedir nada todavía.
+
+**(4) Eventos de repartidor → `refrescarUsuario()`.** Cuando el admin aprueba
+la postulación, el usuario en memoria se queda viejo, y su `estado_repartidor`
+es justo lo que decide si existe el modo repartidor. Refrescarlo hace que el
+Perfil y el acceso al modo **cambien sin que el usuario toque nada**.
+
+### 6.3 El orden al cerrar sesión
+
+```kotlin
+suspend fun cerrarSesion() {
+    pushTokenRepository.limpiarEnServidor()   // 1. Bearer todavía válido
+    runCatching { authApi.logout() }          // 2. cerrar en el servidor
+    limpiarLocal()                            // 3. borrar aquí
+}
+```
+
+**Este orden es el que el Expo hacía mal.** Primero se suelta el token de push,
+con el Bearer aún válido. Al revés, el servidor seguiría mandando avisos de ese
+usuario a ese teléfono para siempre.
+
+`limpiarLocal()` es aparte porque **también se ejecuta cuando la sesión caduca
+por un 401**, y ahí el Bearer ya no sirve: solo llama a `olvidarLocal()` (sin
+red), vacía el carrito, limpia el `TokenHolder` y DataStore.
+
+> `olvidarLocal()` **no borra el token de FCM**, que sigue siendo válido: solo
+> olvida a qué usuario estaba asociado.
+
+### 6.4 `SesionViewModel` — `ui/SesionViewModel.kt`
+
+Mínimo: reexpone `sessionRepository.estado` y ofrece `cerrarSesion()`, que
+además llama a `microsoftAuthClient.cerrarSesionMicrosoft()` para que MSAL
+suelte la cuenta cacheada.
+
+---
+
+## 7. Login con Microsoft
+
+**Decisión de diseño:** solo Microsoft, no correo y clave. Motivo: estudiantes,
+docentes y personal ya tienen cuenta institucional, y delegar la identidad en
+Azure limita la app a gente de la ULEAM. `POST auth/login` sigue existiendo en
+el backend y sirve como prueba de red, pero no está en la UI.
+
+### 7.1 `MicrosoftAuthClient` — `data/auth/MicrosoftAuthClient.kt`
+
+Envuelve MSAL, que es una librería de callbacks, en funciones `suspend`:
+
+```kotlin
+suspend fun iniciarSesion(activity: Activity): String =
+    suspendCancellableCoroutine { continuacion -> /* AuthenticationCallback */ }
+```
+
+- **`Mutex`** para crear la `PublicClientApplication` una sola vez. Crearla dos
+  veces en paralelo lanza excepción.
+- **Tres salidas**: `onSuccess` → accessToken, `onError` → excepción de MSAL,
+  `onCancel` → `MicrosoftCancelado`, una excepción propia para distinguir el
+  arrepentimiento del usuario de un fallo real. El ViewModel la trata sin
+  mostrar error.
+- Scope `User.Read`, el mínimo para leer el perfil con Graph.
+
+### 7.2 `res/raw/msal_config.json`
+
+- El `redirect_uri` está atado **al paquete y a la huella de firma**. Hoy solo
+  está registrada la del keystore de debug: al firmar el APK final hay que
+  añadir su hash en Azure, o el login funcionará en desarrollo y fallará en la
+  entrega.
+- El `tenant_id` es el de la ULEAM, `31a17900-7589-4cfc-b11a-f4e83c27b8ed` —
+  verificado: `uleam.edu.ec` y `live.uleam.edu.ec` resuelven al **mismo**
+  tenant. Antes era `common`, que acepta cuentas personales de Hotmail.
+- `account_mode: SINGLE` cachea una sola cuenta, y eso tiene una consecuencia
+  (§7.3).
+
+### 7.3 `LoginViewModel` — `ui/auth/LoginViewModel.kt`
+
+```
+iniciarSesionConMicrosoft(activity)
+  └─ microsoftAuthClient.iniciarSesion()   → accessToken de Graph
+  └─ authApi.microsoft(accessToken)        → {token, usuario} de Laravel
+  └─ sessionRepository.iniciarSesion(...)  → el estado cambia y la UI salta sola
+```
+
+Nadie navega: cambiar `EstadoSesion` basta.
+
+En el `catch` hay una línea que parece de más y no lo es:
+
+```kotlin
+microsoftAuthClient.cerrarSesionMicrosoft()
+```
+
+Si el backend rechaza la cuenta con un 403 (no es de la ULEAM), **hay que
+soltarla en MSAL**. Con `account_mode SINGLE` queda cacheada y el siguiente
+intento reutilizaría la misma cuenta sin dejar elegir otra: el usuario se
+quedaría encerrado viendo el mismo error para siempre.
+
+### 7.4 `CompletarPerfilViewModel` + pantalla
+
+Si `cedula == null`, el usuario cae aquí. Pide cédula y teléfono:
+
+- Los dos campos se **filtran a dígitos** en el ViewModel
+  (`valor.filter(Char::isDigit)`), no en la UI.
+- `puedeContinuar` es **derivado**, no un campo guardado:
+  `cedula.length == 10 && telefono.isNotBlank() && !cargando`.
+- Al guardar, `authApi.completarPerfil(...)` devuelve `{usuario}` y
+  `sessionRepository.actualizarUsuario()` hace que el estado pase a `Activa`.
+
+---
+
+## 8. Navegación: dos modos, dos NavHost
+
+### 8.1 Rutas type-safe — `ui/navigation/Rutas.kt`
+
+Diez rutas, cada una un `@Serializable data object` (o `data class` si lleva
+argumentos):
+
+```kotlin
+@Serializable data object Catalogo
+@Serializable data class SeguimientoPedido(val pedidoId: Int)
+```
+
+Esto es navigation-compose 2.8+: se navega con **objetos**, no con strings.
+`navController.navigate(SeguimientoPedido(3))` en vez de
+`navigate("seguimiento/3")`. El compilador verifica el tipo del argumento y se
+lee de vuelta con `entrada.toRoute<SeguimientoPedido>()`.
+
+Las cuatro primeras (`Catalogo`, `Carrito`, `MisPedidos`, `Perfil`) son
+pestañas del cliente; `Checkout` y `SeguimientoPedido` se apilan encima; las
+cuatro últimas son del modo repartidor.
+
+### 8.2 `NavegacionCliente` — `ui/navigation/NavegacionCliente.kt`
+
+`Scaffold` con `NavigationBar` de 4 pestañas + `NavHost` que arranca en
+`Catalogo`.
+
+**El patrón de navegación entre pestañas** aparece repetido y conviene
+entenderlo una vez:
+
+```kotlin
+navController.navigate(pestania.ruta) {
+    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+```
+
+- `popUpTo(start) { saveState = true }` → no apila pestañas infinitamente, pero
+  **guarda** el estado de la que dejas (posición del scroll, texto del buscador).
+- `launchSingleTop` → tocar dos veces la misma pestaña no la duplica.
+- `restoreState` → al volver, recupera lo guardado.
+
+Sin los tres juntos, el botón Atrás recorrería todas las pestañas visitadas y
+el buscador se vaciaría al cambiar de pestaña.
+
+**El badge del carrito** se obtiene con un `CarritoViewModel` creado a nivel de
+la navegación (no de la pantalla), porque el número tiene que verse desde
+cualquier pestaña:
+
+```kotlin
+val cantidadCarrito by carritoViewModel.cantidadTotal.collectAsStateWithLifecycle()
+// ...
+BadgedBox(badge = { Badge { Text("$cantidadCarrito") } }) { Icon(...) }
+```
+
+**El salto doble del push.** Cuando llega un `DestinoPush.Pedido`:
+
+```kotlin
+navController.navigate(MisPedidos) { /* ...pestaña... */ }
+navController.navigate(SeguimientoPedido(destinoPush.pedidoId))
+```
+
+Dos saltos a propósito: así el botón Atrás deja al usuario **en su lista de
+pedidos**, no en el Catálogo. Verificado en emulador.
+
+### 8.3 `NavegacionRepartidor` — `ui/courier/NavegacionRepartidor.kt`
+
+Misma estructura, cuatro pestañas (`Viajes`, `En curso`, `Escanear`,
+`Billetera`) y arranca en `ViajesDisponibles`. Dos diferencias:
+
+- **`CenterAlignedTopAppBar` naranja** (`colorScheme.secondary`) con flecha de
+  salida. El color es la señal visual de que estás en el otro modo, y el título
+  cambia según la pestaña activa.
+- **Iconos propios**: `ic_qr.xml` e `ic_billetera.xml` son vectores dibujados a
+  mano, porque `material-icons-core` no los trae y meter `extended` arrastraría
+  el set completo (no hay minify en release todavía).
+
+### 8.4 Por qué dos NavHost y no uno
+
+El modo repartidor es **un modo, no un destino** (patrón Uber). Si fuera una
+ruta más del NavHost del cliente, la pila se mezclaría: el botón Atrás desde
+Billetera podría llevarte al Carrito.
+
+Con dos NavHost independientes:
+- Cada modo tiene su propia pila y la conserva al volver.
+- `BackHandler { enModoRepartidor = false }` hace que Atrás **salga del modo**,
+  no de la app.
+- La guarda `estado_repartidor == APROBADO` está en un solo sitio.
+
+---
+
+## 9. Catálogo y carrito
+
+### 9.1 `CatalogoViewModel` — el filtrado es local
+
+La decisión importante: **se carga el catálogo una vez y se filtra en memoria**.
+
+```kotlin
+private var todos: List<ProductoDto> = emptyList()   // lo que vino del servidor
+
+private fun aplicarFiltros() {
+    val filtrados = todos.filter { producto ->
+        (categoriaSeleccionada == null || producto.categoriaId == categoriaSeleccionada) &&
+        (texto.isBlank() || producto.nombre.contains(texto, ignoreCase = true))
+    }
+    _estado.update { it.copy(productos = filtrados) }
+}
+```
+
+Antes había un `flatMapLatest` con `debounce(300)` y `distinctUntilChanged` que
+pedía al servidor en cada tecla. Para un catálogo de decenas de productos eso
+era latencia y batería a cambio de nada.
+
+> **Limitación conocida:** `contains` no ignora las tildes, así que escribir
+> "platano" no encuentra "plátano".
+
+**Tres estados de carga separados**, y la distinción es deliberada:
+
+| Estado | Qué se ve |
+|---|---|
+| `cargandoInicial` | Rueda a pantalla completa |
+| filtro o búsqueda | **Nada**: la lista vieja se queda mientras se recalcula |
+| `refrescando` | El indicador de pull-to-refresh |
+
+`idsEnCarrito` se deriva del carrito con `map` + `stateIn` y sirve para que el
+botón diga "✓ Agregado" en vez de "Agregar".
+
+### 9.2 `CarritoRepository` — `data/carrito/CarritoRepository.kt`
+
+`@Singleton` en memoria (no se persiste: un carrito a medias entre sesiones
+genera más confusión que valor). Expone:
+
+- `items: StateFlow<List<ItemCarrito>>`
+- `cantidadTotal: Flow<Int>` — para el badge
+- `total: Flow<BigDecimal>` — con `fold` sobre los subtotales
+
+**El tope de stock se aplica en los dos sitios**, no solo al agregar:
+
+```kotlin
+fun agregar(producto: ProductoDto) {
+    if (producto.stock <= 0) return
+    // ... (it.cantidad + 1).coerceAtMost(producto.stock)
+}
+
+fun cambiarCantidad(productoId: Int, cantidad: Int) {
+    // ... cantidad.coerceIn(1, it.producto.stock)
+}
+```
+
+**Decisión propia, distinta del Expo:** `cambiarCantidad` **nunca elimina**. El
+Expo borraba el ítem al bajar de 1, lo que hacía desaparecer productos por un
+toque de más. Aquí la cantidad se limita a `[1, stock]` y para eliminar está
+`quitar()`. En la UI, el botón `−` se desactiva en 1 y el `+` al llegar al stock.
+
+`vaciar()` lo llama `SessionRepository.limpiarLocal()`, así que **el carrito
+muere tanto al cerrar sesión como en un 401**. En el Expo sobrevivía al logout.
+
+### 9.3 `CarritoScreen`
+
+Filas con `±` y `X`, pie con el total y dos botones (`Seguir comprando`,
+`Ir a pagar`), y un `AlertDialog` de confirmación al vaciar.
+
+---
+
+## 10. Checkout
+
+`ui/client/CheckOutScreen.kt` + `CheckoutViewModel.kt`. La pantalla con más
+piezas móviles.
+
+### 10.1 El total se calcula con `combine`
+
+```kotlin
+val total: StateFlow<BigDecimal> =
+    combine(carritoRepository.total, _estado) { subtotal, actual ->
+        if (actual.esDelivery) subtotal + (actual.configuraciones?.costoDelivery ?: ZERO)
+        else subtotal
+    }.stateIn(...)
+```
+
+Dos fuentes que cambian por separado (el carrito y el método de entrega
+elegido) producen un solo número. `costo_delivery` viene de
+`GET configuraciones/publicas`; si la llamada falla, se suma cero en vez de
+reventar.
+
+> El Expo imprimía `"+ $${...}"` y `"Delivery ${...}"`, con el doble `$`
+> visible. Aquí **solo `util/Moneda.kt` pone el símbolo** (§16).
+
+### 10.2 `puedeEnviar` es derivado
+
+```kotlin
+val puedeEnviar: Boolean
+    get() = comprobante != null &&
+            (!esDelivery || puntoEncuentro.isNotBlank()) &&
+            !enviando
+```
+
+No es un campo que haya que recordar actualizar: se recalcula solo. El botón
+está deshabilitado hasta que se cumple.
+
+### 10.3 El multipart, que es lo delicado
+
+Laravel espera `items[0][producto_id]`, `items[0][cantidad]`,
+`items[1][producto_id]`... Retrofit no genera esas claves solo, así que se
+construyen a mano y se pasan con `@PartMap`:
+
+```kotlin
+@Multipart
+@POST("pedidos")
+suspend fun crearPedido(
+    @Part("metodo_entrega") metodoEntrega: RequestBody,
+    @Part comprobante: MultipartBody.Part,
+    @PartMap items: Map<String, @JvmSuppressWildcards RequestBody>,
+    @Part("punto_encuentro") puntoEncuentro: RequestBody? = null,
+    @Part("pin_x") pinX: RequestBody? = null,
+    @Part("pin_y") pinY: RequestBody? = null
+): CrearPedidoResponse
+```
+
+- **`@JvmSuppressWildcards` es obligatorio.** Sin él, Kotlin genera
+  `Map<String, ? extends RequestBody>` y Retrofit rechaza el tipo en tiempo de
+  ejecución, no de compilación.
+- Los tres últimos son `null` cuando es retiro, y Retrofit omite las partes
+  nulas.
+- El comprobante se envía con `context.comoParteDeArchivo(uri, "comprobante")`,
+  que **copia el `content://` Uri a un archivo temporal en `cacheDir`** porque
+  OkHttp necesita un `File` real.
+
+Todo el bloque va en `withContext(Dispatchers.IO)`: copiar un archivo de varios
+MB no puede bloquear el hilo principal.
+
+### 10.4 El selector de imagen
+
+`rememberLauncherForActivityResult(PickVisualMedia())` — el **Photo Picker** de
+Android, que **no requiere permisos de galería**. El usuario elige una sola
+imagen y el sistema concede acceso solo a esa.
+
+### 10.5 El mapa
+
+Si es delivery, aparece `MapaCampus` (§16.5) para poner el pin, y un campo de
+texto para el punto de encuentro. El pin se guarda como **porcentajes**
+(`pin_x`, `pin_y`), no píxeles, para que no dependa del tamaño de pantalla.
+
+### 10.6 Al terminar
+
+`crearPedido()` vacía el carrito y pone `pedidoCreadoId`. La pantalla observa
+ese campo:
+
+```kotlin
+LaunchedEffect(estado.pedidoCreadoId) {
+    if (estado.pedidoCreadoId != null) onPedidoCreado()
+}
+```
+
+y `NavegacionCliente` navega a `MisPedidos`. El ViewModel no conoce el
+`NavController`.
+
+---
+
+## 11. Mis pedidos y seguimiento
+
+### 11.1 `MisPedidosScreen`
+
+Lista de tarjetas con el **número de orden por cliente**
+(`numero_orden_cliente`, no el id global: el cliente ve "Pedido #3", no
+"#147"), badge de estado, pull-to-refresh y estado vacío.
+
+```kotlin
+LaunchedEffect(Unit) { viewModel.cargar() }
+```
+
+Recarga al volver a la pestaña. Es el equivalente del `useFocusEffect` del Expo.
+
+### 11.2 `SeguimientoPedidoScreen` — la pantalla más densa
+
+Cinco bloques: cabecera, QR, avisos de rechazo/cancelación, línea de tiempo de
+5 pasos, y lista de productos.
+
+**El polling que se apaga solo:**
+
+```kotlin
+LaunchedEffect(pedidoId, estado.esEstadoFinal) {
+    if (estado.esEstadoFinal) return@LaunchedEffect
+    while (true) {
+        viewModel.cargar(pedidoId)
+        delay(INTERVALO_REFRESCO)
+    }
+}
+```
+
+La clave del efecto incluye `esEstadoFinal`. Cuando el pedido llega a
+`entregado`, `rechazado` o `cancelado`, **Compose cancela el efecto y deja de
+preguntar**. El Expo preguntaba para siempre.
+
+`esEstadoFinal` es una propiedad derivada del `UiState`, no un campo.
+
+**El QR:**
+
+```kotlin
+val qr = remember(pedidoId, hash) { generarQr("$pedidoId:$hash") }
+```
+
+- Formato `"{pedidoId}:{hash}"`, que es lo que el escáner del repartidor espera.
+- Se muestra **solo si el método es `delivery`**, hay hash, y el estado es
+  `preparando`, `listo_para_delivery` o `en_camino`.
+- `remember(pedidoId, hash)` lo memoiza: sin eso se regeneraría la matriz del
+  QR en cada refresco de 10 segundos.
+
+**Por qué el método de entrega entra en la condición** (arreglado el
+7/11/2026): en un pedido de **retiro** nadie acepta el viaje, así que
+`repartidor_id` queda `null`, y `repartidor/{id}/complete` exige que quien
+escanea sea el repartidor asignado. El QR que se mostraba en retiro no era un
+detalle cosmético: era un **código imposible de usar**, y cualquier escaneo
+habría devuelto 403. En su lugar, el retiro en `listo_para_delivery` muestra
+una tarjeta en verde de marca que dice dónde recogerlo.
+
+El mismo estado del backend se lee distinto según el método: la etiqueta
+(§16.3) dice "Listo para retirar", y la línea de tiempo **omite el paso
+"En camino"**, que en retiro nunca ocurre.
+
+---
+
+## 12. Perfil y postulación
+
+`ui/client/PerfilScreen.kt` (348 líneas, la más larga) + `PerfilViewModel.kt`.
+
+**El usuario es derivado, no copiado:**
+
+```kotlin
+val usuario: StateFlow<UsuarioDto?> = sessionRepository.estado
+    .map { sesion -> when (sesion) {
+        is EstadoSesion.Activa -> sesion.usuario
+        is EstadoSesion.PerfilIncompleto -> sesion.usuario
+        else -> null } }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+```
+
+Así el Perfil nunca muestra datos distintos de los que tiene la sesión. Es el
+mismo patrón que usa la Billetera para el balance (§13.4).
+
+**Las facultades, con doble red:**
+
+```kotlin
+val facultades = runCatching { authApi.facultades() }
+    .getOrNull()
+    ?.takeIf { it.isNotEmpty() }
+    ?: FACULTADES_RESPALDO
+```
+
+Si la llamada falla **o devuelve lista vacía**, cae a `util/Facultades.kt`. Así
+nadie se queda sin poder postular por un fallo de red. La fuente de verdad es
+`AuthController::FACULTADES` en el backend; la copia local es solo respaldo.
+
+**Qué muestra:** avatar con inicial, datos (nombre, correo, cédula, teléfono,
+balance), estado de repartidor con su etiqueta y color (§16.3), y según el
+estado: botón de postular (con selector de facultad en `AlertDialog` +
+`LazyColumn`) o botón de entrar al modo repartidor.
+
+Tres `AlertDialog`: elegir facultad, confirmar postulación, confirmar cierre de
+sesión.
+
+> No incluye el texto `"Backend: API_URL"` que el Expo mostraba en esta
+> pantalla.
+
+---
+
+## 13. Modo repartidor
+
+Se entra desde Perfil, y solo existe si `estado_repartidor == aprobado`.
+
+### 13.1 `TableroScreen` + `TableroViewModel` — viajes disponibles
+
+**La lógica de carga pide dos cosas en orden:**
+
+```kotlin
+val viaje = repartidorApi.viajeActual()
+val disponibles = if (viaje == null) repartidorApi.disponibles() else emptyList()
+```
+
+Si ya hay un viaje en curso, no se piden los disponibles: el backend no dejaría
+aceptar otro. La pantalla muestra entonces una tarjeta "Ya tienes un viaje en
+curso" con botón para ir a él.
+
+**Aceptar un viaje:** `aceptandoId` guarda **qué** pedido se está aceptando (no
+un booleano), así solo gira la rueda de esa tarjeta. Si falla —típicamente un
+**409**, otro repartidor se adelantó— se muestra el mensaje **y se recarga la
+lista**, porque lo que el repartidor está viendo ya no es la realidad.
+
+> Sin el parche de "viaje válido" que el Expo tenía aquí: eso tapaba un bug del
+> backend en vez de arreglarlo.
+
+**Refresco cada 10 s** mientras la pantalla esté visible, más el evento de
+tiempo real (§15.4).
+
+**Los estados excluyentes** (arreglado el 29/10/2026): la pantalla distingue
+"no hay viajes" de "no se pudieron cargar" con el campo `cargaFallida`, que
+—a diferencia de `error`— no se vacía cuando el snackbar se muestra. Y el
+`catch` solo manda el error al snackbar **si ya hay algo en pantalla**; si no,
+lo cuenta la pantalla entera, para no repetir el mismo aviso cada 10 segundos.
+
+### 13.2 `ViajeActualScreen` + ViewModel
+
+Muestra a quién entregar: cliente, punto de encuentro, el pin en el mapa en
+**modo solo lectura**, productos, total e incentivo. Refresco cada
+`INTERVALO_REFRESCO` (§16.2).
+
+**Si falla la red NO se borra el pedido en pantalla:**
+
+```kotlin
+} catch (e: Exception) {
+    // No borramos el pedido que ya se mostraba: si falla la red,
+    // el repartidor sigue viendo a quién tiene que entregar.
+    _estado.update { it.copy(..., error = ...) }   // no toca `pedido`
+}
+```
+
+El Expo lo vaciaba, dejando al repartidor en la calle sin saber la dirección.
+
+### 13.3 `EscanerQrScreen` + `EscanerQrViewModel` — con cola offline
+
+**La cámara:** CameraX (`ProcessCameraProvider.awaitInstance`) + ML Kit
+`BarcodeScanning` en su **variante empaquetada**, que funciona sin Play Services
+y sin internet. Se descartó Google Code Scanner justamente por depender de
+Play Services.
+
+**El parseo:**
+
+```kotlin
+val partes = texto.split(":")
+val pedidoId = partes.firstOrNull()?.trim()?.toIntOrNull()
+val codigo = partes.drop(1).joinToString(":").trim()
+```
+
+El `drop(1).joinToString(":")` es por si el hash llegara a contener dos puntos.
+
+**Los tres resultados** (`sealed interface ResultadoEscaneo`):
+
+| Resultado | Cuándo |
+|---|---|
+| `Entregado` | El servidor confirmó; muestra el incentivo acreditado |
+| `GuardadoSinRed` | `IOException` → a la cola, WorkManager reintentará |
+| `Error` | Cualquier otro fallo (QR incorrecto, ya entregado...) |
+
+**La cola offline, que es lo bueno de esta pantalla:**
+
+```
+IOException ──▶ EscaneosPendientesRepository.agregar()   (DataStore propio)
+           └──▶ SincronizacionEscaneos.programar()
+                    └─ WorkManager, NetworkType.CONNECTED
+                         └─ SincronizarEscaneosWorker.doWork()
+```
+
+- `SincronizacionEscaneos` encola un `OneTimeWorkRequest` con
+  `ExistingWorkPolicy.KEEP` (no duplica) y backoff exponencial de 30 s.
+- La restricción `NetworkType.CONNECTED` hace que Android lo ejecute al volver
+  la red **aunque la app esté cerrada**. El Expo solo reintentaba al abrir la
+  pantalla.
+- El Worker **descarta los 4xx** de la cola (QR incorrecto, pedido ya
+  entregado, token vencido: razones que no van a cambiar) y solo devuelve
+  `Result.retry()` para fallos de red.
+- `@HiltWorker` + `HiltWorkerFactory` en `AgromarketApp` + quitar el
+  `WorkManagerInitializer` del manifest: **las tres cosas son necesarias**; si
+  falta una, compila y revienta en ejecución.
+
+### 13.4 `BilleteraScreen` + ViewModel
+
+**El balance se deriva de la sesión**, igual que en Perfil, así que los dos
+nunca muestran números distintos.
+
+Las dos cargas están **separadas a propósito**:
+
+```kotlin
+sessionRepository.refrescarUsuario()        // el balance
+try { repartidorApi.misLiquidaciones() }    // el historial
+```
+
+Si una falla, la otra sigue sirviendo.
+
+**Sin polling, a propósito** (cambiado el 7/11/2026). Antes preguntaba cada
+15 s, y preguntar el balance significa pedir el **usuario entero**
+(`GET auth/me`). El balance solo se mueve cuando **este** repartidor completa
+una entrega, y al volver del escáner la pantalla se recompone y carga de nuevo.
+Era red en bucle para leer un campo que no cambia solo.
+
+---
+
+## 14. Notificaciones push (FCM)
+
+Lo esencial: **hay dos caminos distintos según si la app está en primer plano o
+no**, y los dos tienen que dejar el mismo Intent.
+
+```
+                    Backend (FcmPushService)
+                              │
+                              ▼
+                    Firebase Cloud Messaging
+                              │
+          ┌───────────────────┴───────────────────┐
+          ▼                                       ▼
+   App en PRIMER PLANO                   App cerrada / en 2.º plano
+AgromarketMessagingService               El SDK dibuja la notificación
+  .onMessageReceived()                   con los meta-data del manifest
+          │                                       │
+   NotificationCompat                      (no pasa por nuestro código)
+          └───────────────┬───────────────────────┘
+                          ▼
+            Intent con extras tipo + pedido_id (STRING)
+                          ▼
+         MainActivity (singleTop) → destinoDesdeIntent()
+```
+
+### 14.1 Los tres meta-data del manifest
+
+```xml
+<meta-data android:name="com.google.firebase.messaging.default_notification_icon"
+           android:resource="@drawable/ic_notificacion" />
+<meta-data android:name="com.google.firebase.messaging.default_notification_color"
+           android:resource="@color/verde_agromarket" />
+<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id"
+           android:value="@string/canal_pedidos_id" />
+```
+
+Son **lo único** que el SDK puede leer para dibujar la notificación cuando la
+app no está en primer plano. El id del canal va en recursos porque el manifest
+no puede leer una constante de Kotlin.
+
+`ic_notificacion.xml` es una hoja simple, no el logo: **el sistema enmascara el
+icono de notificación y se queda con la silueta**, así que el logo a color
+saldría como un cuadrado blanco. Es el mismo motivo por el que se descartó la
+capa monochrome del icono adaptativo.
+
+### 14.2 `PushTokenRepository` — `data/push/PushTokenRepository.kt`
+
+DataStore propio (`"push"`) con tres claves: `token_fcm`, `token_enviado`,
+`usuario_enviado`.
+
+| Método | Qué hace | Quién lo llama |
+|---|---|---|
+| `guardarTokenLocal` | Guarda el token nuevo | `onNewToken` del servicio |
+| `tokenActual` | Lee el local; si no hay, lo **pide** a Firebase | `registrar` |
+| `registrar(usuarioId)` | Lo manda al servidor si cambió | `SessionRepository.init` |
+| `limpiarEnServidor` | Manda `null` y olvida local | `cerrarSesion` |
+| `olvidarLocal` | Solo borra las marcas, sin red | `limpiarLocal` (401) |
+
+**La memoria de "ya enviado" incluye el usuario:**
+
+```kotlin
+val yaEnviado = preferencias[claveEnviado] == token &&
+                preferencias[claveUsuarioEnviado] == usuarioId
+if (yaEnviado) return
+```
+
+El usuario entra en la comparación porque **el token es del dispositivo**: si
+sale A y entra B en el mismo teléfono, hay que remandarlo aunque el token no
+haya cambiado.
+
+**Trampa al probar:** `onNewToken` **solo se dispara cuando el token se crea o
+cambia**, no en cada arranque. El SDK guarda el suyo en
+`shared_prefs/com.google.android.gms.appid.xml`. Para forzar uno nuevo:
+
+```bash
+adb shell run-as ec.uleam.fcvt.agromarket rm shared_prefs/com.google.android.gms.appid.xml
+```
+
+Por eso leer el token vía `onNewToken` es frágil, y lo correcto es pedirlo con
+`tokenActual()`.
+
+**Sobre la API deprecada:** `getToken()` / `onNewToken()` están deprecados desde
+messaging 25.1.0 en favor de `register()` / `onRegistered()` con el Firebase
+Installation ID. **Los dos modelos son excluyentes** (con el meta-data
+`firebase_messaging_installation_id_enabled=true`, `getToken()` lanza
+`IllegalStateException`; sin él, `register()` también), así que app y backend
+tendrían que migrar a la vez. Se decidió quedarse: `message.token` sigue vivo en
+HTTP v1 y no hay fecha de apagado anunciada. Los `@Suppress` documentan esto.
+
+> El `@Suppress` correcto para `onNewToken` es **`OVERRIDE_DEPRECATION`**, no
+> `DEPRECATION` — ese no silencia el aviso de sobrescribir un miembro deprecado.
+
+### 14.3 `AgromarketMessagingService`
+
+`@AndroidEntryPoint` para poder inyectar el repositorio. Declarado en el
+manifest con el intent-filter `MESSAGING_EVENT`; en el merged manifest el
+servicio del SDK queda con `android:priority="-500"`, así que **gana el
+nuestro**.
+
+`onMessageReceived` solo se llama en **primer plano**. Antes de dibujar:
+
+```kotlin
+if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return
+```
+
+`areNotificationsEnabled()` cubre las dos cosas: el permiso de API 33+ y que el
+usuario no haya silenciado la app a mano. **`checkSelfPermission` no sirve
+aquí**: en API 26-32 `POST_NOTIFICATIONS` no existe y devolvería denegado,
+dejando la app muda en esos dispositivos.
+
+**El bug latente que se arregló aquí:** los extras van como **String** por los
+dos caminos.
+
+```kotlin
+putExtra(EXTRA_TIPO, datos["tipo"])
+putExtra(EXTRA_PEDIDO_ID, datos["pedido_id"])   // String, no Int
+```
+
+El payload de FCM es un mapa de strings, así que la notificación que dibuja el
+SDK en segundo plano pasa todo como String. Si aquí se guardara un `Int`, el
+mismo dato llegaría con dos tipos según el camino y `getIntExtra` devolvería el
+valor por defecto justo en el caso que menos se prueba.
+
+El `PendingIntent` usa `FLAG_IMMUTABLE` (obligatorio desde API 31) y
+`FLAG_UPDATE_CURRENT`, para que un segundo aviso del mismo pedido reutilice el
+PendingIntent **con los extras nuevos**. El id de la notificación es el
+`pedido_id`, así que dos avisos del mismo pedido se reemplazan en vez de
+apilarse.
+
+### 14.4 `DestinoPush` — `data/push/DestinoPush.kt`
+
+Traduce los `tipo` del backend a destinos, con la propiedad `esDeRepartidor`
+que le dice a `MainActivity` si hay que cambiar de modo antes de navegar.
+
+| `tipo` del backend | Destino | Modo | Trae |
+|---|---|---|---|
+| `pedido_aprobado` | Seguimiento | cliente | `pedido_id` |
+| `pedido_en_camino` | Seguimiento | cliente | `pedido_id` |
+| `pedido_entregado` | Seguimiento | cliente | `pedido_id` |
+| `repartidor_aprobado` | Perfil | cliente | `usuario_id` |
+| `repartidor_rechazado` | Perfil | cliente | `usuario_id` |
+| `nuevo_pedido` | Tablero | **repartidor** | `pedido_id` |
+| `incentivo_acreditado` | Billetera | **repartidor** | `pedido_id` |
+| cualquier otro | `null` | — | — |
+
+El `else -> null` es deliberado: esos `tipo` son claves libres del payload, no
+un campo tipado del API. Un tipo nuevo o desconocido hace que la notificación se
+vea igual y el toque simplemente abra la app donde estaba.
+
+### 14.5 `PedirPermisoNotificaciones` — `ui/components/PermisoNotificaciones.kt`
+
+Composable sin UI: solo provoca el diálogo del sistema una vez. Hace
+`return` temprano por debajo de API 33, donde el permiso no existe. Se invoca
+desde la rama `Activa` de `MainActivity`, con sesión ya iniciada, para que el
+diálogo tenga sentido para el usuario.
+
+Conceda o no, la app funciona igual: sin permiso no se dibujan avisos, pero **el
+token se registra de todas formas** porque pedirlo no depende de este permiso.
+
+---
+
+## 15. Tiempo real (Reverb)
+
+Reverb habla el **protocolo de Pusher**, así que se usa la librería oficial
+`pusher-java-client` apuntada a nuestro host.
+
+### 15.1 `EventoRealtime` — la frontera
+
+```kotlin
+sealed interface EventoRealtime {
+    data class PedidoListoParaDelivery(val pedidoId: Int) : EventoRealtime
+    data object RepartidorAprobado : EventoRealtime
+    data object RepartidorRechazado : EventoRealtime
+}
+```
+
+Ni el nombre del canal ni el JSON crudo salen del paquete `data/realtime`.
+
+### 15.2 `AutorizadorCanal` — por qué no se usa el de la librería
+
+Los canales privados necesitan una **firma calculada con el secreto de Reverb**,
+que solo tiene el servidor. Hay que pedírsela.
+
+`AutorizadorCanal` implementa `ChannelAuthorizer` **reutilizando nuestro
+`OkHttpClient`**, para que el `Bearer` salga del `TokenHolder` **en el momento
+de la llamada**. El `HttpChannelAuthorizer` que trae la librería obliga a fijar
+las cabeceras una sola vez, y se quedaría con un token viejo al reloguear.
+
+Apunta a `{API_HOST}/api/broadcasting/auth`, **no** al `/broadcasting/auth` que
+Laravel registra por su cuenta: ese va con middleware `web` (sesión de
+navegador) y a un cliente con token Bearer le responde 403.
+
+Se usa `execute()` y no `enqueue()` porque pusher-java llama a este método de
+forma **síncrona** en un hilo propio.
+
+### 15.3 `RealtimeClient`
+
+`@Singleton` con `conectar(usuarioId)` / `desconectar()`, llamados desde
+`SessionRepository` (§6.2). Los eventos salen por un `SharedFlow` **sin replay**:
+un evento perdido no se reentrega, y está bien, porque el evento solo dice
+"mira otra vez" y quien lo recibe recarga desde la API.
+
+Se suscribe a dos canales:
+
+| Canal | Tipo | Eventos |
+|---|---|---|
+| `repartidores` | público | `pedido.listo_para_delivery` |
+| `private-usuario.{id}` | privado (firmado) | `repartidor.aprobado`, `repartidor.rechazado` |
+
+**Los nombres son los REALES del backend.** El Expo escuchaba
+`.pedido.listo`, que no existe: el evento se llama
+`pedido.listo_para_delivery` desde siempre. Era una de las cuatro razones por
+las que el tiempo real nunca funcionó.
+
+`onError` registra la excepción completa; sin ella, el mensaje de la librería
+("An exception was thrown by the websocket") no dice nada.
+
+### 15.4 Quién escucha qué
+
+- **`SessionRepository`** → `RepartidorAprobado` / `RepartidorRechazado` →
+  `refrescarUsuario()`. Eso es lo que hace aparecer el modo repartidor sin que
+  el usuario toque nada.
+- **`TableroViewModel`** → `PedidoListoParaDelivery` → `cargar()`, **salvo si ya
+  hay un viaje en curso** (el backend no dejaría aceptar otro).
+
+### 15.5 Las cuatro razones por las que no funcionaba
+
+Vale la pena recordarlas, porque eran independientes:
+
+1. `BROADCAST_CONNECTION=log` en `.env` → los eventos se escribían en el log y
+   nunca salían a Reverb.
+2. **Ningún evento emitía en el canal `repartidores`**: los siete eventos de
+   pedido iban a `admin.pedidos` (badges de Filament).
+3. El nombre del evento que escuchaba el Expo no existía.
+4. No había endpoint de autorización usable desde el móvil.
+
+### 15.6 Limitación del emulador
+
+El WebSocket **no funciona en el emulador**:
+
+```
+java.net.ConnectException: failed to connect to /192.168.100.13 (port 8080)
+from /:: (port 34860): ECONNABORTED
+```
+
+El `from /::` es la causa: `java-websocket` usa un `java.net.Socket` normal, que
+prefiere IPv6, y el emulador se inventa direcciones IPv6 site-local `fec0::/10`
+(rango obsoleto, RFC 3879) que no llevan a ningún sitio. OkHttp no sufre esto
+porque hace fallback a IPv4, y por eso **todo el HTTP funciona mientras el WS
+no**. No hay arreglo por código: Android ignora `java.net.preferIPv4Stack` y
+pusher-java no deja inyectar un socket factory. `adb reverse` tampoco sirve.
+
+**Hay que probarlo en celular físico.**
+
+---
+
+## 16. Utilidades y componentes compartidos
+
+### 16.1 `util/ErroresApi.kt` — un solo traductor de errores
+
+```kotlin
+fun Throwable.mensajeApi(json: Json, porDefecto: String): String
+```
+
+Prioridad: `errors[campo][0]` → `message` → `porDefecto`. Y `IOException` →
+`"Sin conexión con el servidor."`
+
+El orden importa: en un 422 de Laravel, `errors` tiene el mensaje útil
+("La cédula ya está registrada") mientras `message` es genérico
+("The given data was invalid"). **Lo usan los nueve ViewModels**, así que los
+mensajes de error son consistentes en toda la app.
+
+### 16.2 Las utilidades de una línea
+
+| Archivo | Qué hace | Por qué existe |
+|---|---|---|
+| `util/Moneda.kt` | `BigDecimal.aDinero()` → `"$12.50"` | **Único sitio** que pone el `$`. El Expo tenía dobles `$$` |
+| `util/Imagenes.kt` | `urlArchivo(nombre)` → `{host}/archivos/{nombre}` | Las imágenes se sirven **fuera** de `/api` |
+| `util/Multipart.kt` | `String.comoParte()`, `Float.comoPorcentaje()` | Un campo de texto en multipart; y los pines del mapa redondeados a 2 decimales |
+| `util/Refresco.kt` | `INTERVALO_REFRESCO` = 10 s | Un solo valor para las pantallas que esperan un cambio **de otra persona** |
+| `util/Archivos.kt` | `Context.comoParteDeArchivo(uri, campo)` | Copia el `content://` a `cacheDir` |
+| `util/Fechas.kt` | `formatearFecha(iso)` | `java.time` directo, sin desugaring (minSdk 26) |
+| `util/Facultades.kt` | `FACULTADES_RESPALDO` | Respaldo, **no** fuente de verdad |
+| `util/Qr.kt` | `generarQr(contenido)` → `ImageBitmap?` | zxing-core, solo la matriz |
+
+**`util/Qr.kt`** tiene dos decisiones no obvias:
+- `ErrorCorrectionLevel.M` → el código se recupera de un 15% dañado (pantalla
+  rayada, poco brillo).
+- `MARGIN = 1` → sin "zona tranquila" alrededor, muchos escáneres no detectan
+  el código.
+- **Negro y blanco puros**: el Expo lo pintaba verde, y eso baja el contraste y
+  cuesta más escanear.
+
+### 16.3 `EstadoPedidoUi.kt` y `EstadoRepartidorUi.kt`
+
+Extensiones sobre los enums, con `when` **exhaustivo**:
+
+```kotlin
+fun EstadoPedido.etiqueta(metodo: MetodoEntrega): String = when (this) { ... }
+val EstadoPedido.color: Color get() = when (this) { ... }
+```
+
+El Expo duplicaba un `ESTADO_CONFIG` en dos pantallas y se desincronizaban.
+Aquí hay un solo sitio, y **añadir un estado al enum no compila** hasta que se
+decide su etiqueta y su color.
+
+`etiqueta` es una **función con parámetro**, no una propiedad, y eso es
+deliberado: `listo_para_delivery` tiene que leerse "Listo para retirar" cuando
+no hay delivery, y con un parámetro obligatorio **ningún sitio puede
+olvidarse** de pasar el método. Como propiedad, olvidarlo compilaba.
+
+`EstadoRepartidor.puedePostular` replica la regla del backend solo para no
+ofrecer un botón que fallaría.
+
+### 16.4 `ImagenProducto.kt`
+
+Marcador único para productos sin foto **o con foto rota** (vía `onError` de
+Coil). El logo de respaldo se pide a Coil con `size(240)` para no decodificar
+una imagen de 4,6 MB en cada hueco de la lista.
+
+### 16.5 `MapaCampus.kt` — el componente propio
+
+144 líneas, sin librerías de mapas. Un `Image` con zoom y arrastre:
+
+- `detectTransformGestures` → zoom y desplazamiento.
+- `graphicsLayer` → aplica la transformación al dibujar.
+- `detectTapGestures` → pone el pin tocando, **solo si `onPinCambiado != null`**.
+
+**El cálculo del porcentaje** invierte la transformación:
+
+```
+(punto - centro - desplazamiento) / escala + centro
+```
+
+**El Expo no dividía por el zoom**, y por eso allí el pin se descuadraba al
+acercar.
+
+El pin se dibuja **fuera** de la capa escalada, para que no crezca con el zoom.
+
+**Un componente para dos usos:** `onPinCambiado` nullable significa modo solo
+lectura. El Expo tenía dos componentes (`MapaCampus` y `MapaCampusPreview`).
+
+> El asset `mapa_campus.webp` (3778×3191, lossy) se carga con una
+> `ImageRequest` de Coil a 2400 px y `RGB_565` (~9,7 MB) para que el zoom no se
+> vea borroso.
+>
+> **Es provisional.** Al cambiarlo hay que actualizar `RELACION_MAPA`, y tener
+> en cuenta que los pines guardados son porcentajes de **esa** imagen: si cambia
+> el encuadre, los pines viejos apuntan a otro sitio.
+
+### 16.6 Tema — `ui/theme/`
+
+`Color.kt` tiene la paleta del logo (verde `#1A5C1A`, naranja `#E87722`) más
+neutros y colores de estado. `Theme.kt` define **solo esquema claro**, sin color
+dinámico de Material You: es una app de marca, y el verde y el naranja son del
+logo.
+
+---
+
+## 17. El backend
+
+Laravel 13 + Sanctum + PostgreSQL + Filament, en Docker. Vive en `backend/` de
+este mismo repo (entró con `git subtree`, conservando sus 44 commits).
+
+### 17.1 Rutas — `routes/api.php`
+
+**Públicas** (sin token):
+
+| Ruta | Qué devuelve |
+|---|---|
+| `GET configuraciones/publicas` | Mapa plano: datos de la cuenta bancaria, `costo_delivery`, `incentivo_repartidor` |
+| `GET facultades` | `AuthController::FACULTADES`. Pública a propósito: no es sensible y así el selector funciona aunque el token haya expirado |
+| `POST auth/login` | Correo y clave. **No se usa en la app** |
+| `POST auth/register` | **No se usa en la app** |
+| `POST auth/microsoft` | El login real |
+
+**Protegidas** con `auth:usuario` — **ojo, el guard es `auth:usuario`, no
+`auth:sanctum`**, que es el detalle que hace tropezar al añadir rutas:
+
+```
+auth/logout · auth/me · auth/push-token · auth/postular-repartidor
+auth/completar-perfil · broadcasting/auth
+productos · productos/{producto} · categorias
+pedidos (GET, POST) · pedidos/{pedido}
+pedidos/payphone/prepare · pedidos/payphone/confirm
+repartidor/disponibles · repartidor/mis-viajes · repartidor/viaje-actual
+repartidor/{pedido}/accept · repartidor/{pedido}/complete
+repartidor/mis-liquidaciones
+```
+
+### 17.2 `AuthController`
+
+| Método | Nota |
+|---|---|
+| `microsoft` | Valida el token consultando `graph.microsoft.com/v1.0/me`, así no hay que verificar la firma del JWT. **Valida el dominio** contra `DOMINIOS_INSTITUCIONALES` → 403 |
+| `completarPerfil` | Devuelve `{usuario}` |
+| `postularRepartidor` | Valida la facultad con `Rule::in(self::FACULTADES)` |
+| `me`, `logout`, `updatePushToken`, `misLiquidaciones` | |
+| `login`, `register` | Existen, la app no los usa |
+
+**Las dos constantes públicas:**
+
+```php
+public const DOMINIOS_INSTITUCIONALES = ['uleam.edu.ec', 'live.uleam.edu.ec'];
+public const FACULTADES = [ /* 6 facultades del campus de Manta */ ];
+```
+
+`FACULTADES` se expone en `GET /api/facultades` — fuente única, el móvil ya no
+mantiene su propia copia. **Decidido:** las facultades siguen siendo constante
+en código, sin tabla ni CRUD en Filament (cambian cada varios años, y
+`usuarios.facultad` guarda el texto, así que un renombrado exigiría migrar
+datos).
+
+`esCorreoInstitucional()` parte el correo por la arroba y compara el **dominio
+completo** contra la lista. Con `str_ends_with` pasaría algo como
+`atacante@uleam.edu.ec.otrodominio.com`.
+
+### 17.3 `PedidoController`
+
+| Método | Qué hace |
+|---|---|
+| `index` | Pedidos del cliente autenticado, más recientes primero |
+| `store` | **El pedido nace en `pendiente_validacion`** |
+| `show` | 403 si el pedido no es del cliente |
+| `accept` | Asigna repartidor, pasa a `en_camino` |
+| `complete` | Valida el QR, pasa a `entregado`, acredita el incentivo |
+| `disponibles` | `listo_para_delivery` + `delivery` + sin repartidor |
+| `viajeActual` | El viaje `en_camino` del repartidor, o `null` |
+| `misViajes` | **La app no lo usa** |
+
+**`store`** calcula el total en el servidor (nunca confía en el cliente), valida
+el stock, suma `costo_delivery` si aplica, sube el comprobante a
+`storage/app/public/comprobantes`, y calcula `numero_orden_cliente` como
+`max(...) + 1` por cliente.
+
+> **Ojo:** si falta stock lanza una `\Exception` genérica, así que llega como
+> **500**, no como 422. `mensajeApi` igual muestra el motivo, pero el código
+> HTTP es incorrecto.
+
+**`accept`** es la parte mejor escrita del backend. Cuatro validaciones previas
+y luego una transacción con **`lockForUpdate()`** y doble comprobación dentro:
+
+```php
+$pedidoFresh = Pedido::where('id', $pedido->id)
+    ->where('estado', 'listo_para_delivery')
+    ->whereNull('repartidor_id')
+    ->lockForUpdate()
+    ->first();
+if (!$pedidoFresh) return null;   // otro se adelantó
+```
+
+Si la transacción devuelve `null`, responde **409**, que es lo que el Tablero
+traduce a "este viaje ya fue aceptado por otro repartidor".
+
+**`complete`** valida en orden: que seas el repartidor asignado (403), que el
+estado lo permita (422), que el `codigo_qr` coincida con `codigo_qr_hash` (422).
+Luego, en transacción, pasa a `entregado` e **incrementa el balance** con el
+`incentivo_repartidor` de la tabla `configuraciones`. Manda **dos** push: al
+cliente (`pedido_entregado`) y al repartidor (`incentivo_acreditado`).
+
+### 17.4 `PedidoAprobacionService` — la bisagra del flujo
+
+```php
+public static function aprobar(Pedido $pedido): Pedido
+```
+
+En una transacción: **baja el stock** de cada detalle y **genera el
+`codigo_qr_hash`** (un UUID). Si falta stock, lanza excepción sin tocar nada.
+Luego emite `PedidoAprobado` y manda el push `pedido_aprobado`.
+
+Se llama desde **dos** sitios: la aprobación manual en Filament
+(`PedidoResource`) y la confirmación automática de un pago con Payphone
+(`PayphoneConfirmacionService`).
+
+**Esto es lo que hace aparecer el QR en la app del cliente**, sin que toque
+nada: su pantalla de seguimiento está preguntando cada 10 segundos.
+
+### 17.5 `FcmPushService` — FCM HTTP v1 a mano
+
+Sustituyó a `ExpoPushService` (borrado). Habla FCM HTTP v1 **sin
+`kreait/firebase-php` ni `google/apiclient`**: firma un JWT RS256 con la clave
+privada de la cuenta de servicio (`openssl_sign`), lo cambia por un access token
+en `oauth2.googleapis.com` y manda a `messages:send`. Guzzle y openssl ya
+estaban, así que no hizo falta tocar `composer.json`.
+
+```php
+public static function enviar(array $tokens, string $titulo, string $cuerpo, array $data = []): void
+```
+
+Detalles que no son obvios:
+
+- **Todos los valores de `data` se castean a string**: FCM responde
+  400 `INVALID_ARGUMENT` si no (`pedido_id` es int en PHP, y el cliente lo lee
+  con `getStringExtra`).
+- `android.notification.channel_id = "pedidos"` **tiene que coincidir** con el
+  canal que crea `AgromarketApp.onCreate`.
+- HTTP v1 **no manda a varios tokens en una llamada** (eso era la API legacy),
+  así que hay un bucle.
+- `UNREGISTERED` y `NOT_FOUND` **borran** el token del usuario (app
+  desinstalada o token caducado). `INVALID_ARGUMENT` **no**, porque casi
+  siempre es un payload mal construido y borrarlo taparía el bug.
+- El access token se cachea con **`Cache::put` y no `Cache::remember`**: con
+  `remember`, un fallo que devuelve `null` se guardaría y la app se quedaría
+  muda una hora.
+- Manda `notification` **y** `data`: así el SDK dibuja en segundo plano y
+  nosotros en primer plano. Solo-data llegaría siempre a `onMessageReceived`
+  pero lo puede retrasar el modo Doze.
+
+**Dónde está la clave:** `FIREBASE_CREDENTIALS_BASE64` en `backend/.env`, el
+JSON entero en base64 en una sola línea. Motivos: `.env` está en
+`.dockerignore`, así que la clave privada **no entra en la imagen** (un archivo
+en `storage/app/` sí quedaría cocido dentro, porque el Dockerfile hace
+`COPY . .`); y el `--env-file` de Docker no interpreta comillas ni escapes, así
+que un PEM multilínea se leería mal.
+
+> **Es un secreto de servidor**, a diferencia del `google-services.json` del
+> cliente. Si se filtra hay que **revocar la clave** en la consola de Firebase.
+
+### 17.6 Eventos y canales
+
+`routes/channels.php` declara tres canales:
+
+```php
+Broadcast::channel('repartidores', fn (Usuario $u) => $u->estado_repartidor === 'aprobado');
+Broadcast::channel('usuario.{usuarioId}', fn (Usuario $u, int $id) => $u->id === $id);
+Broadcast::channel('admin.pedidos', fn (Usuario $u) => $u->rol === 'administrador');
+```
+
+Los nueve eventos de `app/Events/` implementan `ShouldBroadcastNow`
+(**síncrono**, sin worker de colas). Quién dispara cada uno:
+
+| Evento | Lo dispara | Canales |
+|---|---|---|
+| `PedidoCreado` | `PedidoController::store`, `PayphoneController` | `admin.pedidos` |
+| `PedidoAprobado` | `PedidoAprobacionService::aprobar` | `admin.pedidos` |
+| `PedidoRechazado` | `PedidoResource` (Filament) | `admin.pedidos` |
+| `PedidoListoParaDelivery` | `ProduccionResource` (Filament) | `admin.pedidos` **y `repartidores`** |
+| `PedidoAceptadoRepartidor` | `PedidoController::accept` | `admin.pedidos` |
+| `PedidoEntregado` | `PedidoController::complete` | `admin.pedidos` |
+| `RepartidorAprobado` | `UsuarioResource` (Filament) | `private-usuario.{id}` |
+| `RepartidorRechazado` | `UsuarioResource` (Filament) | `private-usuario.{id}` |
+| `PedidoAsignadoDelivery` | **nadie** | — |
+
+Los tres que llegan al móvil se emiten con `broadcast(new ...)->toOthers()`.
+`toOthers()` excluye la conexión que lo origina (la del navegador del admin),
+identificada por la cabecera `X-Socket-ID`; el móvil es otra conexión, así que
+lo recibe.
+
+> `PedidoListoParaDelivery::broadcastAs()` sigue llamándose
+> `pedido.listo_para_delivery`. **No se renombró** porque `admin.pedidos` ya lo
+> consume en Filament y cambiarlo rompería los badges del admin.
+
+### 17.7 Filament — el panel del admin
+
+En `http://127.0.0.1:8000/admin`. Los Resources que importan para el flujo:
+
+| Resource | Para qué |
+|---|---|
+| `PedidoResource` | **Aprobar** (llama a `PedidoAprobacionService`) y **rechazar** con motivo |
+| `ProduccionResource` | Marcar **"Listo para entrega"** → emite el evento y manda push a los repartidores aprobados |
+| `UsuarioResource` | **Aprobar / rechazar postulaciones** de repartidor |
+| `ConfiguracionResource` | `costo_delivery`, `incentivo_repartidor`, datos de la cuenta |
+| `ProductoResource`, `CategoriaResource` | Catálogo y stock |
+| `LiquidacionResource`, `HistorialLiquidacionResource` | Pagos a repartidores |
+| `DeliveryResource`, `HistorialPedidoResource` | Consulta |
+
+Más tres widgets de dashboard (`DashboardStats`, `PedidosDiariosChart`,
+`TopProductosChart`).
+
+> **Detalle de `ProduccionResource`:** el evento de WebSocket se emite para
+> **retiro y delivery**, pero el push `nuevo_pedido` **solo si es delivery**.
+> Consecuencia menor: un pedido de retiro hace que el Tablero recargue sin
+> necesidad (la lista vuelve igual, porque `disponibles` filtra por delivery).
+
+### 17.8 Modelos
+
+| Modelo | Tabla | Notas |
+|---|---|---|
+| `Usuario` | `usuarios` | **El del móvil.** `Authenticatable`, guard `usuario`. Relaciones: `pedidosComoCliente`, `pedidosComoRepartidor`, `liquidaciones` |
+| `User` | `users` | El de Filament (admin). **Son dos tablas distintas** |
+| `Pedido` | `pedidos` | `cliente()`, `repartidor()`, `detalles()` |
+| `DetallePedido` | `detalle_pedido` | |
+| `Producto`, `Categoria` | | |
+| `Configuracion` | `configuraciones` | `Configuracion::get('clave', $default)` — clave/valor |
+| `Liquidacion` | `liquidaciones` | |
+
+La separación `Usuario` / `User` es la que explica por qué el guard es
+`auth:usuario`.
+
+### 17.9 Las 19 migraciones
+
+El orden cuenta la historia del proyecto: tablas base → campos de repartidor →
+configuraciones y liquidaciones → `expo_push_token` → estado `cancelado` →
+`numero_orden_cliente` → `cedula`/`clave` nullable + `microsoft_id` (el cambio
+a login con Microsoft) → `telefono` → los dos de Payphone.
+
+---
+
+## 18. Ciclo de vida completo de un pedido
+
+La sección para recordar cómo encaja todo. Cada paso dice **quién actúa** y
+**qué archivo**.
+
+### Paso 1 — El cliente arma el pedido
+
+```
+CatalogoScreen           → CarritoRepository.agregar()
+CarritoScreen            → cambiarCantidad / quitar
+CheckoutScreen           → elige retiro o delivery, pin en el mapa,
+                           sube el comprobante con el Photo Picker
+CheckoutViewModel        → POST /api/pedidos (multipart)
+PedidoController::store  → valida stock, calcula total EN EL SERVIDOR,
+                           crea el pedido en `pendiente_validacion`
+                           y emite PedidoCreado → badge en Filament
+```
+
+El carrito se vacía y la app navega a Mis pedidos.
+
+### Paso 2 — El admin valida el pago
+
+```
+Filament → PedidoResource → acción "Aprobar"
+  └─ PedidoAprobacionService::aprobar()
+       ├─ baja el stock de cada producto
+       ├─ genera codigo_qr_hash (UUID)
+       ├─ estado → `preparando`
+       ├─ event(PedidoAprobado)              → badge admin
+       └─ FcmPushService: tipo `pedido_aprobado`
+```
+
+En el móvil: la notificación llega, **y aunque el usuario no la toque**, la
+pantalla de seguimiento está preguntando cada 10 s y el QR aparece solo —
+**solo si el pedido es de delivery** (§11). Si la toca, `destinoDesdeIntent` →
+`DestinoPush.Pedido` → dos saltos → Seguimiento.
+
+### Paso 3 — El admin marca que está físicamente listo
+
+```
+Filament → ProduccionResource → acción "Listo para entrega"
+  ├─ estado → `listo_para_delivery`
+  ├─ broadcast(PedidoListoParaDelivery)->toOthers()
+  │     └─ canal `repartidores` → RealtimeClient → TableroViewModel.cargar()
+  └─ si es delivery: push `nuevo_pedido` a TODOS los repartidores aprobados
+```
+
+El Tablero de cada repartidor se recarga solo.
+
+### Paso 4 — Un repartidor acepta
+
+```
+TableroScreen → diálogo de confirmación → TableroViewModel.aceptar()
+  └─ POST /api/repartidor/{id}/accept
+       ├─ 4 validaciones + transacción con lockForUpdate()
+       ├─ repartidor_id = yo, estado → `en_camino`
+       ├─ event(PedidoAceptadoRepartidor)
+       └─ push al cliente: tipo `pedido_en_camino`
+```
+
+Si otro se adelantó: **409**, mensaje y recarga de la lista.
+
+### Paso 5 — La entrega
+
+```
+Cliente:     SeguimientoPedidoScreen muestra el QR "{pedidoId}:{hash}"
+Repartidor:  EscanerQrScreen (CameraX + ML Kit) lo lee
+             └─ EscanerQrViewModel.procesarCodigo() parte por ":"
+                  └─ POST /api/repartidor/{id}/complete {codigo_qr}
+```
+
+`PedidoController::complete`: valida repartidor (403), estado (422) y hash
+(422). En transacción: estado → `entregado` y `balance += incentivo`. Emite
+`PedidoEntregado` y manda **dos** push: `pedido_entregado` al cliente e
+`incentivo_acreditado` al repartidor.
+
+**Si no hay red:** el escaneo va a la cola (`EscaneosPendientesRepository`) y
+WorkManager lo reintenta al volver la conexión, aunque la app esté cerrada.
+
+### Paso 6 — Cierre
+
+El cliente ve `entregado` y **el polling se apaga** (`esEstadoFinal`). El
+repartidor ve el balance nuevo en la Billetera, derivado de la sesión. Si toca
+la notificación de incentivo: `incentivo_acreditado` → cambio a modo repartidor
+→ Billetera.
+
+---
+
+## 19. Entorno de desarrollo
+
+### Arrancar todo
+
+```powershell
+./scripts/docker.ps1 up        # PostgreSQL (puerto 5433 en el host)
+./scripts/backend.ps1 start    # Laravel en el 8000
+./scripts/backend.ps1 reverb   # WebSockets en el 8080
+```
+
+Más cómodo: los accesos directos de `D:\Servidores\Agromarket` (Iniciar /
+Detener / Reconstruir), que hacen los tres pasos y abren Docker Desktop si está
+cerrado. Cada uno tiene una sola línea `set "AGRO=..."`, lo único que hay que
+cambiar si el repo se mueve.
+
+Para apagar: `./scripts/backend.ps1 stop` y `./scripts/docker.ps1 down`.
+
+### La regla que más tiempo hace perder
+
+**El backend NO monta volumen.** Cualquier cambio en código PHP o en
+`backend/.env` exige:
+
+```powershell
+./scripts/backend.ps1 rebuild   # reconstruye la imagen
+./scripts/backend.ps1 start     # y arrancar de nuevo
+```
+
+Cambios en **datos** (migraciones, seeds) no lo requieren.
+
+### Compilar la app
+
+```powershell
+$env:JAVA_HOME = "D:\Android Studio\jbr"; .\gradlew :app:assembleDebug
+```
+
+`adb` está en `D:\Android\Sdk\platform-tools` y **no** está en el PATH.
+
+### Emulador vs celular físico
+
+| | `API_HOST` | WebSocket |
+|---|---|---|
+| **Emulador** | `http://10.0.2.2:8000` | **No funciona** (§15.6) |
+| **Celular físico** | la IP de la PC en la WiFi | Funciona |
+
+Cambiar `local.properties` **obliga a recompilar**, porque va a `BuildConfig`.
+
+El tráfico http sin cifrar está permitido **solo en debug**, vía
+`app/src/debug/AndroidManifest.xml` con `usesCleartextTraffic="true"`.
+
+### Si se clona el repo en limpio
+
+El backend **no arranca** hasta recrear `backend/.env` a mano: está en
+`.gitignore` y lleva `APP_KEY`, `FIREBASE_CREDENTIALS_BASE64` y las variables
+`REVERB_*`. `.env.example` documenta todas. Tampoco vienen las imágenes ya
+subidas de `backend/storage/app/public`.
+
+### Datos de prueba
+
+Usuario cliente creado en Filament: `e1234567890@live.uleam.edu.ec`.
+
+---
+
+## 20. Mapa de archivos
+
+76 archivos Kotlin. Esta tabla es para buscar: **"¿dónde estaba X?"**
+
+### Raíz
+
+| Archivo | Qué es |
+|---|---|
+| `AgromarketApp.kt` | `@HiltAndroidApp`, canal de notificaciones, fábrica de Workers |
+| `MainActivity.kt` | Única Activity. `Raiz()` decide por `EstadoSesion`; `rememberDestinoPush()` |
+
+### `data/` — todo lo compartido, todo `@Singleton`
+
+| Archivo | Qué hace | Lo usan |
+|---|---|---|
+| `auth/MicrosoftAuthClient.kt` | MSAL envuelto en `suspend` | `LoginViewModel`, `SesionViewModel` |
+| `carrito/CarritoRepository.kt` | Carrito en memoria, tope de stock | Catálogo, Carrito, Checkout, `SessionRepository` |
+| `configuraciones/ConfiguracionesRepository.kt` | Caché de `configuraciones/publicas` con `Mutex` | Checkout, Tablero, ViajeActual, Escáner |
+| `escaneos/EscaneoPendiente.kt` | DTO de la cola | repositorio y worker |
+| `escaneos/EscaneosPendientesRepository.kt` | DataStore `"escaneos_pendientes"` | `EscanerQrViewModel`, worker |
+| `escaneos/SincronizacionEscaneos.kt` | Encola el trabajo en WorkManager | `EscanerQrViewModel` |
+| `escaneos/SincronizarEscaneosWorker.kt` | Reintenta; descarta los 4xx | WorkManager |
+| `push/PushTokenRepository.kt` | Token de FCM y su registro | `SessionRepository`, servicio |
+| `push/AgromarketMessagingService.kt` | Recibe push en primer plano | el SDK de Firebase |
+| `push/DestinoPush.kt` | Traduce `tipo` → destino | `MainActivity`, los dos NavHost |
+| `realtime/EventoRealtime.kt` | Los tres eventos, ya traducidos | `SessionRepository`, `TableroViewModel` |
+| `realtime/AutorizadorCanal.kt` | Firma los canales privados | `RealtimeClient` |
+| `realtime/RealtimeClient.kt` | Pusher/Reverb, eventos en `SharedFlow` | `SessionRepository`, `TableroViewModel` |
+| `remote/AuthApi.kt` | 7 endpoints de sesión y perfil | muchos |
+| `remote/AuthInterceptor.kt` | `Accept`, `Bearer`, detección del 401 | OkHttp |
+| `remote/CatalogoApi.kt` | `productos`, `categorias` | `CatalogoViewModel` |
+| `remote/PedidoApi.kt` | pedidos, configuraciones, multipart | Checkout, MisPedidos, Seguimiento, Tablero, ViajeActual, Escáner |
+| `remote/RepartidorApi.kt` | 5 endpoints del repartidor | los 4 ViewModels del modo + worker |
+| `remote/dto/*` | 6 archivos de DTOs y serializadores | toda la app |
+| `session/EstadoSesion.kt` | La `sealed interface` de 4 estados | `MainActivity`, Perfil, Billetera |
+| `session/SessionEvents.kt` | `SharedFlow` del 401 | interceptor → `SessionRepository` |
+| `session/SessionRepository.kt` | **El centro de la app** | casi todo |
+| `session/TokenHolder.kt` | El token en memoria, `@Volatile` | interceptor, `AutorizadorCanal` |
+
+### `di/`
+
+| Archivo | Qué hace |
+|---|---|
+| `NetworkModule.kt` | `Json`, `OkHttpClient`, `Retrofit` y las 4 APIs |
+
+### `ui/` — una pantalla, un ViewModel
+
+| Pantalla | ViewModel | Qué hace |
+|---|---|---|
+| `auth/LoginScreen` | `LoginViewModel` | Botón de Microsoft, snackbar |
+| `auth/CompletarPerfilScreen` | `CompletarPerfilViewModel` | Cédula y teléfono |
+| `client/CatalogoScreen` | `CatalogoViewModel` | Buscador, chips, lista, filtrado local |
+| `client/CarritoScreen` | `CarritoViewModel` | Filas ±, total, vaciar |
+| `client/CheckoutScreen` | `CheckoutViewModel` | Método, mapa, comprobante, multipart |
+| `client/MisPedidosScreen` | `MisPedidosViewModel` | Lista de pedidos del cliente |
+| `client/SeguimientoPedidoScreen` | `SeguimientoPedidoViewModel` | QR, línea de tiempo, polling que se apaga |
+| `client/PerfilScreen` | `PerfilViewModel` | Datos, postular, cerrar sesión |
+| `courier/TableroScreen` | `TableroViewModel` | Viajes disponibles, aceptar |
+| `courier/ViajeActualScreen` | `ViajeActualViewModel` | A quién entregar, pin solo lectura |
+| `courier/EscanerQrScreen` | `EscanerQrViewModel` | Cámara, cola offline |
+| `courier/BilleteraScreen` | `BilleteraViewModel` | Balance y liquidaciones |
+| — | `ui/SesionViewModel` | Reexpone la sesión; `cerrarSesion()` |
+
+| Navegación y tema | Qué hace |
+|---|---|
+| `navigation/Rutas.kt` | Las 10 rutas type-safe |
+| `navigation/NavegacionCliente.kt` | Scaffold + 4 pestañas + NavHost |
+| `courier/NavegacionRepartidor.kt` | Idem, cabecera naranja, 4 pestañas |
+| `theme/Color.kt`, `Theme.kt`, `Type.kt` | Paleta del logo, solo esquema claro |
+
+| Componentes | Qué hace |
+|---|---|
+| `components/MapaCampus.kt` | Zoom, arrastre y pin. Selección o solo lectura |
+| `components/ImagenProducto.kt` | Imagen con marcador para foto ausente o rota |
+| `components/EstadoPedidoUi.kt` | `etiqueta(metodo)` y `color` de `EstadoPedido` |
+| `components/EstadoRepartidorUi.kt` | Idem + `puedePostular` |
+| `components/PermisoNotificaciones.kt` | Diálogo de `POST_NOTIFICATIONS` |
+
+### `util/` — nueve archivos, ninguno de más de 40 líneas
+
+Ver §16.2 para la tabla completa.
+
+### Recursos que importan
+
+| Recurso | Para qué |
+|---|---|
+| `res/raw/msal_config.json` | Configuración de MSAL (client_id, tenant, redirect) |
+| `app/google-services.json` | Configuración de Firebase. **Del cliente, no es secreto** |
+| `res/drawable/ic_notificacion.xml` | Hoja simple: el sistema enmascara el icono |
+| `res/drawable/ic_qr.xml`, `ic_billetera.xml` | Vectores propios del modo repartidor |
+| `res/values/strings.xml` | `canal_pedidos_id` = `"pedidos"` |
+| `res/mipmap-*/ic_launcher_frente.png` | Icono adaptativo con el logo al 66% sobre blanco |
+| `assets/mapa_campus.webp` | 3778×3191. Provisional |
+| `app/src/debug/AndroidManifest.xml` | `usesCleartextTraffic` solo en debug |
+
+---
+
+## 21. Decisiones y deuda
+
+Esta sección estaba antes en una sola lista, y eso era un error de forma con
+consecuencias: mezclar "esto está así porque lo decidí" con "esto está así
+porque no lo he arreglado" **invita a justificar lo segundo como si fuera lo
+primero**. Son dos cosas distintas y se leen distinto.
+
+- **§21.1 Decisiones**: hay un motivo y la alternativa es peor. Si te molesta,
+  discute el motivo.
+- **§21.2 Deuda**: está mal, o está a medias, y lo sé. No hay motivo que lo
+  defienda, solo un coste de arreglarlo que todavía no he pagado.
+
+Si una entrada de §21.1 ya no te convence, baja a §21.2. Lo que **no** vale es
+dejarla arriba con un párrafo más largo.
+
+Estado al 7 de noviembre de 2026.
+
+---
+
+### 21.1 Decisiones (hay un motivo)
+
+**La columna se llama `expo_push_token` y dentro hay un token de FCM.**
+El nombre miente sobre el contenido. Renombrarla exige una migración, y tocar
+`Usuario.php`, tres Resource de Filament y el servicio de envío. El beneficio
+es cero funcional y todo cosmético, y el riesgo de una migración a mitad de
+tesis no lo es. **Es una decisión de coste, no una defensa del nombre**: si
+mañana hay que tocar esa tabla por otro motivo, el renombrado va en el mismo
+viaje.
+
+**Nos quedamos en la API deprecada `getToken()`/`onNewToken()`** en vez de
+`register()`/`onRegistered()` con Firebase Installation ID. Los dos modelos son
+**excluyentes**: con el meta-data `firebase_messaging_installation_id_enabled`
+activo, `getToken()` lanza `IllegalStateException`, y sin él `register()`
+también. O sea que app y backend tendrían que migrar **a la vez** (el servidor
+pasa de `message.token` a `message.fid`). Deprecado no es removido, no hay fecha
+de apagado anunciada, y la documentación oficial de la migración va por detrás
+del SDK. **Revisar si Google anuncia fecha.**
+
+**El canal `repartidores` es público y eso está aceptado, no ignorado.**
+Está declarado en `channels.php` con autorización (`estado_repartidor ===
+'aprobado'`), pero el evento lo emite con `Channel(...)`, que en el protocolo de
+Pusher es público, y **los canales públicos no se autorizan**: ese callback
+nunca se ejecuta. Quien conozca la clave pública de Reverb puede escuchar los
+avisos de pedido listo (id, estado, método, total). Se acepta en el MVP porque
+no hay datos personales en el payload. El arreglo es de una línea:
+`PrivateChannel('repartidores')` y suscribirse como `private-repartidores`.
+Entonces sí pasa por el callback.
+
+**Payphone fuera, con el hueco preparado.** Los estados `pendiente_pago` y
+`cancelado` existen en los enums y en la BD, el `PayphoneController` y sus dos
+servicios están en el backend, y el intent-filter de
+`agromarket://payphone-redirect` **no está registrado** a propósito: un deep
+link declarado es superficie de ataque mientras el flujo no exista. El tutor lo
+quiere fuera; los dueños lo piden. Va al final de la cola.
+
+**El QR solo existe en delivery.** No es una limitación: en retiro nadie acepta
+el viaje, `repartidor_id` queda `null`, y `complete` exige que quien escanea sea
+el repartidor asignado. Un QR en retiro sería un código que devuelve 403 siempre.
+Lo que el cliente ve en retiro es dónde recogerlo.
+
+**Dos endpoints del backend que la app no consume** —
+`GET repartidor/mis-viajes` y `GET productos/{producto}` — **no se borran
+todavía**. No es olvido: el Expo sigue instalado y apunta a este mismo backend,
+y es el plan B hasta que la app nativa esté validada en campo. Borrarlos rompe
+la app vieja justo cuando podría hacer falta. **Se quitan el día que el Expo se
+retire** (etiqueta `expo-final`).
+
+**`UsuarioDto` se usa como modelo de dominio**, sin una capa `domain/` aparte.
+En una app de este tamaño, un `Usuario` idéntico al DTO más su mapeador son dos
+archivos que no añaden nada. Si algún día el backend y la UI divergen, se
+introduce ahí y no antes.
+
+---
+
+### 21.2 Deuda (está mal y lo sé)
+
+**El 500 por falta de stock.** `PedidoController::store` lanza una `\Exception`
+genérica cuando no hay stock, así que llega al cliente como **500 y no como
+422**. `mensajeApi` muestra el motivo de rebote, así que el usuario no ve algo
+roto, pero el código de estado miente: un 500 dice "el servidor falló" cuando
+lo que pasó es que el cliente pidió más de lo que hay. Arreglo:
+`ValidationException` o un 422 explícito.
+
+**`contains` no ignora tildes** en el buscador del catálogo: "platano" no
+encuentra "plátano". En Ecuador la gente escribe sin tildes. Arreglo:
+normalizar con `java.text.Normalizer` a NFD y quitar los diacríticos en los dos
+lados de la comparación.
+
+**El reintento del token de push no existe dentro del proceso.** Si
+`registrar()` falla por falta de red, el `distinctUntilChanged` del disparador
+impide volver a intentarlo hasta el siguiente arranque con sesión. Pasó de
+verdad en la primera prueba, con el backend apagado. El patrón robusto ya está
+escrito en `data/escaneos` (WorkManager + `NetworkType.CONNECTED`): es copiar
+la forma. **Sin decidir** si merece la pena, pero no es una decisión: es un
+pendiente.
+
+**Los `@Query` de `CatalogoApi` no se usan.** El filtrado pasó a ser local, así
+que `categoria_id` y `buscar` viajan siempre nulos. Los dejé "para cuando el
+catálogo crezca", y eso es una excusa: hoy son dos parámetros muertos en una
+firma, y el día que haya paginación de verdad habrá que rediseñar la llamada
+entera, no reutilizar estos. Borrarlos cuesta dos líneas.
+
+**La inconsistencia del envoltorio en el backend.** `GET auth/me` devuelve el
+usuario **pelado**, y `POST auth/completar-perfil` y `POST
+auth/postular-repartidor` lo devuelven **envuelto en `{usuario}`**. El cliente
+tiene dos DTO de respuesta para el mismo objeto por eso. No hay ninguna razón:
+se escribieron en momentos distintos. Es del backend, se arregla en el backend,
+y cuesta un `UsuarioResponse` consistente más tocar los tres sitios del cliente.
+
+**La mezcla de español e inglés en los nombres.** Los paquetes son mayoría
+inglés (`session`, `push`, `realtime`, `remote`, `client`, `courier`) con dos en
+español (`carrito`, `escaneos`); las clases van al revés (`EstadoSesion` al lado
+de `SessionRepository`). No hay regla. Cualquier regla coherente toca ~20
+archivos y todos sus imports, con cero ganancia funcional, así que **no se toca
+a mitad de tesis** — pero que el coste sea alto no lo convierte en una decisión
+de diseño. Está sin decidir, y la dirección es cuestión de gusto: hay que
+elegirla y aplicarla de una pasada.
+
+**El mapa del campus es provisional.** `assets/mapa_campus.webp` (3778×3191) es
+**lossy**, y para texto y líneas finas conviene lossless. Y lo importante: los
+pines guardados son **porcentajes de ESA imagen**. Si cambia el encuadre, los
+pines viejos apuntan a otro sitio y hay que actualizar `RELACION_MAPA`.
+
+**`kotlinx-serialization-json` está en `1.12.0-RC`.** Hay que comprobar si ya
+salió la estable y subir.
+
+---
+
+### 21.3 Lo que ya se arregló (para no volver a listarlo)
+
+Esta sección existe porque la versión anterior de §21 describía código muerto
+que ya no existe y bugs ya corregidos, y una lista de deuda que miente es peor
+que no tenerla.
+
+| Qué | Cuándo |
+|---|---|
+| `Provisional()` y los dos `EnConstruccion()` | 7/11/2026 |
+| `AuthApi.login()` + `LoginRequest` (cero llamadas) | 7/11/2026 |
+| `PedidoAsignadoDelivery` (evento que nadie disparaba) | 7/11/2026 |
+| Carpeta vacía `data/repository/` | 7/11/2026 |
+| El comentario de `PushTokenRepository` que describía una validación ya relajada | 7/11/2026 |
+| El QR en pedidos de retiro, su etiqueta y su línea de tiempo | 7/11/2026 |
+| La carrera de `numero_orden_cliente` (`lockForUpdate` sobre la fila del cliente) | 7/11/2026 |
+| Cuatro ViewModels pidiendo `configuraciones/publicas` por separado | 7/11/2026 |
+| La Billetera pidiendo `GET auth/me` cada 15 s | 7/11/2026 |
+| Los intervalos de refresco 10/10/15/15 escritos a mano | 7/11/2026 |
+| Los pines del mapa enviados con el ruido del `Float` | 7/11/2026 |
+| Los estados que se solapaban en el Tablero (`cargaFallida`) | 7/11/2026 |
+| Validación del dominio institucional en `auth/microsoft` | 29/10/2026 |
+
+Dos notas sobre el arreglo de la carrera, porque lo intuitivo no funciona:
+**PostgreSQL no admite `FOR UPDATE` junto a una función de agregado**, así que
+no se puede bloquear el propio `max()`; se bloquea la fila del cliente al entrar
+en la transacción, que serializa solo sus pedidos y no la tabla entera.
+
+---
+
+### 21.4 Seguridad antes de la entrega
+
+Están en `README.md` con más detalle.
+
+| # | Qué | Estado |
+|---|---|---|
+| 0 | Canal `repartidores` público | Abierto, aceptado (§21.1) |
+| 1 | Validación de dominio en `auth/microsoft` | **Hecho** el 29/10/2026 |
+| 2 | Huella de firma del APK de entrega en Azure | **Pendiente** |
+| 3 | Reglas de R8 para release | **Pendiente** (`optimization.enable = false`) |
+| 4 | No registrar el deep link de Payphone | Correcto hoy |
+
+El 2 y el 3 son los que pueden dejar la app inservible el día de la entrega: sin
+la huella, el login de Microsoft falla en el APK firmado aunque funcione en
+debug; sin reglas de R8, la serialización y los DTO se pueden romper al
+minificar.
+
+---
+
+### 21.5 Lo que falta probar en celular físico
+
+El emulador no sirve para esto.
+
+1. **El WebSocket** (§15.6). El emulador falla con `ECONNABORTED ... from /::`:
+   `java-websocket` usa un `Socket` normal, que prefiere IPv6, y el emulador se
+   inventa direcciones `fec0::/10` que no llevan a ningún sitio. No es un bug de
+   la app y no tiene arreglo por código. Concretamente hay que ver: aprobar una
+   postulación de repartidor en Filament y que el Perfil y el acceso al modo
+   cambien **sin tocar nada**; y pasar un pedido a `listo_para_delivery` estando
+   en el Tablero y que la lista se recargue sola. Diagnóstico con
+   `adb logcat -s Realtime:D`.
+2. **La entrega real de FCM**: aprobar un pedido en Filament y comprobar que la
+   notificación llega y que el toque abre el seguimiento de **ese** pedido.
+3. **El flujo del repartidor completo**: aceptar un viaje, ver el pin del
+   cliente, escanear el QR y que suba el balance; y la cola offline con modo
+   avión.
+4. **El login tras el cambio de tenant** (29/10/2026). La sesión cacheada contra
+   `common` ya no cuadra con la nueva authority, así que hay que esperar tener
+   que iniciar sesión otra vez. Si se atasca:
+   `adb shell pm clear ec.uleam.fcvt.agromarket` (borra también la sesión y el
+   registro del token de FCM).
+5. **El seguimiento en un pedido de retiro**, que es código nuevo del 7/11: que
+   NO salga el QR, que salga la tarjeta de "listo para retirar" y que la línea
+   de tiempo tenga cuatro pasos y no cinco.
+
+> El punto 3 **es el tercer objetivo específico de la tesis**: "realizar pruebas
+> end-to-end del flujo completo, desde la creación del pedido hasta la entrega
+> validada y el registro del incentivo al repartidor". No es trabajo suelto.

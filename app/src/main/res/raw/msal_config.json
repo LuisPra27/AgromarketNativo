@@ -8,8 +8,8 @@
     {
       "type": "AAD",
       "audience": {
-        "type": "AzureADandPersonalMicrosoftAccount",
-        "tenant_id": "common"
+        "type": "AzureADMyOrg",
+        "tenant_id": "31a17900-7589-4cfc-b11a-f4e83c27b8ed"
       }
     }
   ]

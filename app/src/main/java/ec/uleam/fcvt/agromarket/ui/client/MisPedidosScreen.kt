@@ -136,7 +136,7 @@ private fun TarjetaPedido(pedido: PedidoDto, onClick: () -> Unit) {
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = pedido.estado.etiqueta,
+                    text = pedido.estado.etiqueta(pedido.metodoEntrega),
                     style = MaterialTheme.typography.labelLarge,
                     color = pedido.estado.color,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)

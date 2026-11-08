@@ -7,11 +7,13 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import ec.uleam.fcvt.agromarket.data.carrito.CarritoRepository
+import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.PedidoApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.ConfiguracionesPublicasDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MetodoEntrega
 import ec.uleam.fcvt.agromarket.util.comoParte
 import ec.uleam.fcvt.agromarket.util.comoParteDeArchivo
+import ec.uleam.fcvt.agromarket.util.comoPorcentaje
 import ec.uleam.fcvt.agromarket.util.mensajeApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +53,7 @@ data class CheckoutUiState(
 class CheckoutViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val pedidoApi: PedidoApi,
+    private val configuracionesRepository: ConfiguracionesRepository,
     private val carritoRepository: CarritoRepository,
     private val json: Json
 ) : ViewModel() {
@@ -71,8 +74,7 @@ class CheckoutViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val configuraciones = runCatching { pedidoApi.configuracionesPublicas() }.getOrNull()
-            _estado.update { it.copy(configuraciones = configuraciones) }
+            _estado.update { it.copy(configuraciones = configuracionesRepository.obtener()) }
         }
     }
 
@@ -120,8 +122,13 @@ class CheckoutViewModel @Inject constructor(
                         puntoEncuentro = actual.puntoEncuentro
                             .takeIf { actual.esDelivery && it.isNotBlank() }
                             ?.comoParte(),
-                        pinX = actual.pinX?.takeIf { actual.esDelivery }?.toString()?.comoParte(),
-                        pinY = actual.pinY?.takeIf { actual.esDelivery }?.toString()?.comoParte()
+                        // Los pines nacen como Float, que es lo que dan los
+                        // gestos del mapa. Enviar su toString() mandaba el
+                        // ruido de la coma flotante ("33.333332"); el backend
+                        // los guarda como decimal(5,2), así que se redondea
+                        // aquí y lo que viaja es lo que se va a almacenar.
+                        pinX = actual.pinX?.takeIf { actual.esDelivery }?.comoPorcentaje()?.comoParte(),
+                        pinY = actual.pinY?.takeIf { actual.esDelivery }?.comoPorcentaje()?.comoParte()
                     )
                 }
 

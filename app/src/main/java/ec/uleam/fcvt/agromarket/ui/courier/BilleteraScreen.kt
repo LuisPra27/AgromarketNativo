@@ -45,12 +45,11 @@ fun BilleteraScreen(viewModel: BilleteraViewModel = hiltViewModel()) {
     val balance by viewModel.balance.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            viewModel.cargar()
-            delay(15_000)
-        }
-    }
+    // Sin bucle a propósito. El balance solo cambia cuando ESTE repartidor
+    // completa una entrega, y al volver del escáner esta pantalla se vuelve a
+    // componer y carga de nuevo. Preguntar cada 15 s era pedir el usuario
+    // entero (GET auth/me) en bucle para leer un campo que no se mueve.
+    LaunchedEffect(Unit) { viewModel.cargar() }
 
     LaunchedEffect(estado.error) {
         estado.error?.let {

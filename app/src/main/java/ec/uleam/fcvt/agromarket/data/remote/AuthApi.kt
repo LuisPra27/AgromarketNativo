@@ -1,7 +1,6 @@
 package ec.uleam.fcvt.agromarket.data.remote
 
 import ec.uleam.fcvt.agromarket.data.remote.dto.CompletarPerfilRequest
-import ec.uleam.fcvt.agromarket.data.remote.dto.LoginRequest
 import ec.uleam.fcvt.agromarket.data.remote.dto.LoginResponse
 import ec.uleam.fcvt.agromarket.data.remote.dto.MensajeDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MicrosoftLoginRequest
@@ -14,9 +13,6 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.UsuarioResponse
 
 interface AuthApi {
-
-    @POST("auth/login")
-    suspend fun login(@Body request: LoginRequest): LoginResponse
 
     @GET("auth/me")
     suspend fun me(): UsuarioDto
@@ -32,6 +28,7 @@ interface AuthApi {
 
     @GET("facultades")
     suspend fun facultades(): List<String>
+
     @POST("auth/postular-repartidor")
     suspend fun postularRepartidor(@Body request: PostularRepartidorRequest): UsuarioResponse
 

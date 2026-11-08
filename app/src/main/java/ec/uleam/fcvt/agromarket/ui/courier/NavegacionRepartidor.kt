@@ -1,8 +1,5 @@
 package ec.uleam.fcvt.agromarket.ui.courier
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -21,7 +18,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -173,17 +169,5 @@ fun NavegacionRepartidor(
             composable<EscanerQr> { EscanerQrScreen() }
             composable<Billetera> { BilleteraScreen() }
         }
-    }
-}
-
-// Provisional: cada pantalla la irá reemplazando en su paso.
-@Composable
-private fun EnConstruccion(nombre: String) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(text = nombre, style = MaterialTheme.typography.headlineSmall)
     }
 }

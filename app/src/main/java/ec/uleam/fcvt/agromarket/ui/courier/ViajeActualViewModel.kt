@@ -3,7 +3,7 @@ package ec.uleam.fcvt.agromarket.ui.courier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import ec.uleam.fcvt.agromarket.data.remote.PedidoApi
+import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.util.mensajeApi
@@ -27,7 +27,7 @@ data class ViajeActualUiState(
 @HiltViewModel
 class ViajeActualViewModel @Inject constructor(
     private val repartidorApi: RepartidorApi,
-    private val pedidoApi: PedidoApi,
+    private val configuraciones: ConfiguracionesRepository,
     private val json: Json
 ) : ViewModel() {
 
@@ -36,9 +36,7 @@ class ViajeActualViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val incentivo = runCatching { pedidoApi.configuracionesPublicas() }
-                .getOrNull()
-                ?.incentivoRepartidor
+            val incentivo = configuraciones.obtener()?.incentivoRepartidor
             _estado.update { it.copy(incentivo = incentivo) }
         }
     }

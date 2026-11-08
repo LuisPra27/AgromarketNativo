@@ -88,11 +88,12 @@ class PushTokenRepository @Inject constructor(
             }
     }
 
-    // Se llama ANTES del logout, con el token de sesion todavia valido.
-    // OJO: hoy el backend valida 'expo_push_token' => 'required|string', asi
-    // que este null devuelve 422. No rompe nada porque logout() ya hace
-    // update(['expo_push_token' => null]) en el servidor; la validacion se
-    // relaja en 8.6.
+    // Se llama ANTES del logout, con el token de sesion todavia valido: al
+    // reves el servidor seguiria mandando avisos de este usuario a este
+    // telefono. El null suelta el dispositivo de verdad, porque
+    // updatePushToken valida 'nullable|string' y escribe lo que reciba.
+    // (Con el 'required|string' de antes esto devolvia 422 SIEMPRE, y solo
+    // funcionaba de rebote porque logout() tambien pone la columna a null.)
     suspend fun limpiarEnServidor() {
         runCatching { authApi.registrarPushToken(PushTokenRequest(null)) }
         olvidarLocal()

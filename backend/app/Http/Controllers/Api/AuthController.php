@@ -43,6 +43,14 @@ class AuthController extends Controller
             ], 422);
         }
 
+        // 403 y no 422: la cuenta de Microsoft es válida, lo que no es válido
+        // es que no pertenezca a la ULEAM.
+        if (! self::esCorreoInstitucional($correo)) {
+            return response()->json([
+                'message' => 'Debes iniciar sesión con tu cuenta institucional de la ULEAM.',
+            ], 403);
+        }
+
         $usuario = Usuario::where('microsoft_id', $microsoftId)
             ->orWhere('correo', $correo)
             ->first();
@@ -70,6 +78,24 @@ class AuthController extends Controller
             'token'   => $token,
             'usuario' => $usuario,
         ]);
+    }
+
+    // Se parte por la arroba y se compara el dominio COMPLETO contra la lista.
+    // Con str_ends_with($correo, 'uleam.edu.ec') pasaria algo como
+    // atacante@uleam.edu.ec.otrodominio.com, porque termina en esa cadena.
+    // El tercer parámetro de in_array activa la comparación estricta, que
+    // compara también el tipo y evita las conversiones silenciosas de PHP.
+    private static function esCorreoInstitucional(string $correo): bool
+    {
+        $partes = explode('@', $correo);
+
+        // Un correo válido tiene exactamente una arroba. Si llegan cero o dos,
+        // se rechaza en vez de intentar adivinar cuál es el dominio.
+        if (count($partes) !== 2) {
+            return false;
+        }
+
+        return in_array(mb_strtolower($partes[1]), self::DOMINIOS_INSTITUCIONALES, true);
     }
 
     // Completa la cédula y teléfono tras el primer login con Microsoft (la BD la sigue
@@ -193,6 +219,16 @@ class AuthController extends Controller
     // Android llena su selector desde ahí (solo cae a una copia local si la
     // llamada falla). Queda por alinear el Select de UsuarioResource.php (admin)
     // y, mientras siga vivo, src/constants/facultades.ts del Expo.
+    // Dominios institucionales de la ULEAM. El login solo con Microsoft se
+    // eligió para limitar la app a gente de la universidad, pero el registro de
+    // Azure acepta cualquier cuenta Microsoft (incluida una personal), así que
+    // el control real es este: el endpoint acepta cualquier token de Graph que
+    // le manden, venga de la app o de Postman.
+    public const DOMINIOS_INSTITUCIONALES = [
+        'uleam.edu.ec',
+        'live.uleam.edu.ec',
+    ];
+
     public const FACULTADES = [
         'Facultad Ciencias de la Salud',
         'Facultad Ciencias Administrativas, Contables y Comercio',

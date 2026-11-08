@@ -7,7 +7,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import ec.uleam.fcvt.agromarket.data.auth.MicrosoftAuthClient
 import ec.uleam.fcvt.agromarket.data.auth.MicrosoftCancelado
 import ec.uleam.fcvt.agromarket.data.remote.AuthApi
-import ec.uleam.fcvt.agromarket.data.remote.dto.ApiErrorDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MicrosoftLoginRequest
 import ec.uleam.fcvt.agromarket.data.session.SessionRepository
 import ec.uleam.fcvt.agromarket.util.mensajeApi
@@ -16,8 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
-import retrofit2.HttpException
-import java.io.IOException
 import javax.inject.Inject
 
 data class LoginUiState(
@@ -48,6 +45,11 @@ class LoginViewModel @Inject constructor(
             } catch (e: MicrosoftCancelado) {
                 _estado.value = LoginUiState()
             } catch (e: Exception) {
+                // Si el backend rechaza la cuenta (403 por no ser de la ULEAM),
+                // hay que soltarla en MSAL. Con account_mode SINGLE queda
+                // cacheada, y el siguiente intento reutilizaria la misma sin
+                // dejar elegir otra: el usuario se quedaria encerrado.
+                microsoftAuthClient.cerrarSesionMicrosoft()
                 _estado.value = LoginUiState(
                     error = e.mensajeApi(json, "No se pudo completar el inicio de sesión con Microsoft.")
                 )
@@ -57,15 +59,5 @@ class LoginViewModel @Inject constructor(
 
     fun limpiarError() {
         _estado.value = _estado.value.copy(error = null)
-    }
-
-    private fun mensajeDeError(e: Throwable): String = when (e) {
-        is HttpException -> e.response()?.errorBody()?.string()
-            ?.let { cuerpo -> runCatching { json.decodeFromString<ApiErrorDto>(cuerpo).message }.getOrNull() }
-            ?: "No se pudo iniciar sesión."
-
-        is IOException -> "Sin conexión con el servidor."
-
-        else -> "No se pudo completar el inicio de sesión con Microsoft."
     }
 }
