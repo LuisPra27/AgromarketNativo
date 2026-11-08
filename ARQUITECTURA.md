@@ -7,8 +7,13 @@ Documento de referencia para retomar el proyecto sin releerlo entero. Describe
 - `GUIA.md` → los pasos de la migración, en orden, con sus trampas.
 - **Este archivo** → el código tal como está hoy, por capas.
 
-Última revisión: 7 de noviembre de 2026, leyendo el repo completo
-(74 archivos Kotlin / 6.488 líneas, más el backend Laravel).
+Última revisión: 8 de noviembre de 2026, leyendo el repo completo
+(78 archivos Kotlin / 6.726 líneas, más el backend Laravel).
+
+Ese día se probó la app entera en celular físico y salieron **seis bugs
+reales**, tres de ellos bloqueantes; están en §21.3 con enlace a la sección que
+los explica. Lo que falta para la entrega es la **fase 2** de `PRUEBAS.md`
+(§21.5).
 
 ---
 
@@ -587,6 +592,23 @@ navController.navigate(pestania.ruta) {
 Sin los tres juntos, el botón Atrás recorrería todas las pestañas visitadas y
 el buscador se vaciaría al cambiar de pestaña.
 
+> **`saveState` guarda la pila entera, no la pantalla** — y eso causó un bug
+> real, encontrado el 8/11/2026 probando en el celular. Síntoma: *entrar al
+> carrito mandaba directamente a Mis pedidos*, sin pasar por el Checkout.
+>
+> La causa estaba en otra parte. Al crear un pedido se navegaba a `MisPedidos`
+> con `popUpTo(start) { saveState = true }`, y en ese momento la pila era
+> `Catalogo → Carrito → Checkout`: `saveState` la guardó **completa, con el
+> Checkout dentro**. Después, al tocar la pestaña Carrito —que navega con
+> `restoreState = true`— Navigation restauraba esa pila guardada y volvía a
+> poner el **Checkout encima**, con el carrito ya vacío.
+>
+> Arreglo: ese `navigate` concreto va **sin `saveState`**. El de las pestañas sí
+> lo lleva, que es para lo que está. La lección es que `saveState` y
+> `restoreState` son un par: cualquier `navigate` que guarde estado le está
+> dejando algo a cualquier `navigate` que lo restaure, aunque estén en archivos
+> distintos y escritos con meses de diferencia.
+
 **El badge del carrito** se obtiene con un `CarritoViewModel` creado a nivel de
 la navegación (no de la pantalla), porque el número tiene que verse desde
 cualquier pestaña:
@@ -605,7 +627,8 @@ navController.navigate(SeguimientoPedido(destinoPush.pedidoId))
 ```
 
 Dos saltos a propósito: así el botón Atrás deja al usuario **en su lista de
-pedidos**, no en el Catálogo. Verificado en emulador.
+pedidos**, no en el Catálogo. Verificado en emulador y, el 8/11/2026, en celular
+físico con una notificación real de FCM.
 
 ### 8.3 `NavegacionRepartidor` — `ui/courier/NavegacionRepartidor.kt`
 
@@ -712,7 +735,7 @@ Filas con `±` y `X`, pie con el total y dos botones (`Seguir comprando`,
 
 ## 10. Checkout
 
-`ui/client/CheckOutScreen.kt` + `CheckoutViewModel.kt`. La pantalla con más
+`ui/client/CheckoutScreen.kt` + `CheckoutViewModel.kt`. La pantalla con más
 piezas móviles.
 
 ### 10.1 El total se calcula con `combine`
@@ -738,12 +761,21 @@ reventar.
 ```kotlin
 val puedeEnviar: Boolean
     get() = comprobante != null &&
-            (!esDelivery || puntoEncuentro.isNotBlank()) &&
+            (!esDelivery || (puntoEncuentro.isNotBlank() && pinX != null && pinY != null)) &&
             !enviando
 ```
 
 No es un campo que haya que recordar actualizar: se recalcula solo. El botón
 está deshabilitado hasta que se cumple.
+
+> **El pin es obligatorio en delivery** (8/11/2026), y lo es en los dos lados:
+> aquí y en el servidor con `required_if:metodo_entrega,delivery`. Antes el pin
+> era opcional, y un pedido sin pin deja al repartidor **sin sitio al que ir**:
+> `ViajeActualScreen` dibuja el mapa a partir de `pin_x`/`pin_y`, así que sin
+> ellos solo le queda el texto libre del punto de encuentro. El texto no basta:
+> "afuera del bloque de Ingeniería" tiene cuatro lados.
+>
+> En retiro siguen siendo nulos a propósito: no hay a dónde ir.
 
 ### 10.3 El multipart, que es lo delicado
 
@@ -788,6 +820,12 @@ Si es delivery, aparece `MapaCampus` (§16.5) para poner el pin, y un campo de
 texto para el punto de encuentro. El pin se guarda como **porcentajes**
 (`pin_x`, `pin_y`), no píxeles, para que no dependa del tamaño de pantalla.
 
+Mientras falte el pin, el texto de ayuda sale **en rojo** (`colorScheme.error`)
+y dice qué hacer; cuando ya hay pin, cambia a "toca otra vez para mover el
+punto" en gris. El motivo no es estético: el botón de confirmar está
+deshabilitado por esa causa, y un botón apagado sin explicación es un callejón
+sin salida.
+
 ### 10.6 Al terminar
 
 `crearPedido()` vacía el carrito y pone `pedidoCreadoId`. La pantalla observa
@@ -795,12 +833,24 @@ ese campo:
 
 ```kotlin
 LaunchedEffect(estado.pedidoCreadoId) {
-    if (estado.pedidoCreadoId != null) onPedidoCreado()
+    if (estado.pedidoCreadoId != null) {
+        onPedidoCreado()
+        viewModel.navegacionConsumida()   // vuelve a null
+    }
 }
 ```
 
 y `NavegacionCliente` navega a `MisPedidos`. El ViewModel no conoce el
 `NavController`.
+
+> **`navegacionConsumida()` no es decorativo** (8/11/2026). `pedidoCreadoId` es
+> un **evento**, no un estado: si se queda puesto, cualquier recomposición que
+> vuelva a evaluar el `LaunchedEffect` navega otra vez. Consumirlo poniéndolo a
+> `null` es lo que lo convierte en "una sola vez".
+>
+> Y el `navigate` de `NavegacionCliente` va **sin `saveState`**, que es la mitad
+> del arreglo. Está explicado en §8.2, porque el síntoma aparecía en otra
+> pantalla.
 
 ---
 
@@ -920,13 +970,41 @@ Se entra desde Perfil, y solo existe si `estado_repartidor == aprobado`.
 **La lógica de carga pide dos cosas en orden:**
 
 ```kotlin
-val viaje = repartidorApi.viajeActual()
+val viaje = repartidorApi.viajeActualONulo()
 val disponibles = if (viaje == null) repartidorApi.disponibles() else emptyList()
 ```
 
 Si ya hay un viaje en curso, no se piden los disponibles: el backend no dejaría
 aceptar otro. La pantalla muestra entonces una tarjeta "Ya tienes un viaje en
 curso" con botón para ir a él.
+
+> **`viajeActualONulo()` y no `viajeActual()` directamente**, y detrás de ese
+> detalle está el bug más grave que ha tenido el proyecto (8/11/2026).
+>
+> El backend hacía `response()->json(null)` cuando no había viaje, que parece lo
+> correcto y **no lo es**: `Illuminate\Http\JsonResponse::__construct` hace
+> `setData($data ?? new ArrayObject())`, así que un `null` se serializa como
+> `{}`. El cliente recibía un objeto vacío, lo deserializaba como un `PedidoDto`
+> con todo a cero y concluía que **sí** había un viaje en curso. Resultado: el
+> Tablero no pedía nunca los disponibles y mostraba la tarjeta "ya tienes un
+> viaje" permanentemente. **El modo repartidor entero era inservible** para
+> cualquier repartidor que no tuviera ya un viaje aceptado, o sea para todos al
+> empezar.
+>
+> Por qué no se detectó antes: hacen falta tres cosas a la vez —un repartidor
+> aprobado, sin viaje en curso, y alguien mirando el Tablero— y hasta este día
+> no se habían juntado nunca. Es el ejemplo de por qué la fase 1 de `PRUEBAS.md`
+> no se podía sustituir por "compila y los DTO cuadran".
+>
+> Ahora el backend responde **204 sin cuerpo**. Y el cliente lo recibe como
+> `Response<PedidoDto>` en vez de `PedidoDto?` porque **Retrofit no sabe leer la
+> nulabilidad de Kotlin en una función `suspend`**: con `PedidoDto?` veía el
+> cuerpo vacío del 204 y lanzaba igual, aunque el tipo admitiera nulos. Con
+> `Response<T>` la ausencia de cuerpo es un **dato**, no una excepción. El
+> precio es que `Response` tampoco lanza en los errores HTTP de verdad, así que
+> hay que mirar `isSuccessful` a mano; eso está centralizado en la extensión
+> `viajeActualONulo()` de `RepartidorApi.kt`, para que ninguna pantalla tenga
+> que saber de códigos HTTP.
 
 **Aceptar un viaje:** `aceptandoId` guarda **qué** pedido se está aceptando (no
 un booleano), así solo gira la rueda de esa tarjeta. Si falla —típicamente un
@@ -1168,11 +1246,33 @@ SDK en segundo plano pasa todo como String. Si aquí se guardara un `Int`, el
 mismo dato llegaría con dos tipos según el camino y `getIntExtra` devolvería el
 valor por defecto justo en el caso que menos se prueba.
 
-El `PendingIntent` usa `FLAG_IMMUTABLE` (obligatorio desde API 31) y
-`FLAG_UPDATE_CURRENT`, para que un segundo aviso del mismo pedido reutilice el
-PendingIntent **con los extras nuevos**. El id de la notificación es el
-`pedido_id`, así que dos avisos del mismo pedido se reemplazan en vez de
-apilarse.
+**Las dos claves de identidad** (arregladas el 8/11/2026). Antes, dos avisos de
+pedidos **distintos** se pisaban entre sí:
+
+```kotlin
+PendingIntent.getActivity(
+    this,
+    "${datos["tipo"]}:$pedidoId".hashCode(),   // requestCode, no 0
+    intent,
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+)
+// ...
+notificationManager.notify(datos["tipo"], pedidoId ?: ID_GENERICO, notificacion)
+```
+
+Dos mecanismos independientes, y los dos estaban mal:
+
+- **El `PendingIntent`.** Android considera que dos PendingIntent son *el
+  mismo* si coinciden requestCode, acción y datos — y **los extras no cuentan**
+  para esa comparación. Con el requestCode fijo, `FLAG_UPDATE_CURRENT`
+  sobrescribía los extras del aviso anterior, así que tocar la notificación del
+  pedido 8 abría el 13. Ahora el requestCode sale de `tipo:pedido_id`.
+- **El id de la notificación.** `notify(id)` reemplaza por id; con un id fijo,
+  el aviso de un pedido borraba el del otro de la bandeja. `notify(tag, id)`
+  usa **las dos cosas** como clave, con el `tipo` de tag: así "aprobado" y
+  "en camino" del mismo pedido conviven, y dos pedidos distintos también.
+
+Verificado en celular el 8/11/2026 con una notificación real.
 
 ### 14.4 `DestinoPush` — `data/push/DestinoPush.kt`
 
@@ -1307,7 +1407,10 @@ porque hace fallback a IPv4, y por eso **todo el HTTP funciona mientras el WS
 no**. No hay arreglo por código: Android ignora `java.net.preferIPv4Stack` y
 pusher-java no deja inyectar un socket factory. `adb reverse` tampoco sirve.
 
-**Hay que probarlo en celular físico.**
+**En celular físico funciona.** Probado el 8/11/2026: conexión estable y los
+dos canales privados recibiendo eventos (§21.5). O sea que esto es, en efecto,
+una limitación del emulador y no un problema del cliente — algo que durante
+días no se pudo afirmar.
 
 ---
 
@@ -1585,7 +1688,7 @@ Broadcast::channel('usuario.{usuarioId}', fn (Usuario $u, int $id) => $u->id ===
 Broadcast::channel('admin.pedidos', fn (Usuario $u) => $u->rol === 'administrador');
 ```
 
-Los nueve eventos de `app/Events/` implementan `ShouldBroadcastNow`
+Los **ocho** eventos de `app/Events/` implementan `ShouldBroadcastNow`
 (**síncrono**, sin worker de colas). Quién dispara cada uno:
 
 | Evento | Lo dispara | Canales |
@@ -1593,21 +1696,60 @@ Los nueve eventos de `app/Events/` implementan `ShouldBroadcastNow`
 | `PedidoCreado` | `PedidoController::store`, `PayphoneController` | `admin.pedidos` |
 | `PedidoAprobado` | `PedidoAprobacionService::aprobar` | `admin.pedidos` |
 | `PedidoRechazado` | `PedidoResource` (Filament) | `admin.pedidos` |
-| `PedidoListoParaDelivery` | `ProduccionResource` (Filament) | `admin.pedidos` **y `repartidores`** |
+| `PedidoListoParaDelivery` | `ProduccionResource` (Filament) | `admin.pedidos` **y `private-repartidores`** |
 | `PedidoAceptadoRepartidor` | `PedidoController::accept` | `admin.pedidos` |
 | `PedidoEntregado` | `PedidoController::complete` | `admin.pedidos` |
 | `RepartidorAprobado` | `UsuarioResource` (Filament) | `private-usuario.{id}` |
 | `RepartidorRechazado` | `UsuarioResource` (Filament) | `private-usuario.{id}` |
-| `PedidoAsignadoDelivery` | **nadie** | — |
 
-Los tres que llegan al móvil se emiten con `broadcast(new ...)->toOthers()`.
-`toOthers()` excluye la conexión que lo origina (la del navegador del admin),
-identificada por la cabecera `X-Socket-ID`; el móvil es otra conexión, así que
-lo recibe.
+(`PedidoAsignadoDelivery` existió y **no lo disparaba nadie**; se borró el
+7/11/2026, junto con su listener en `NavigationBadges`.)
+
+Los tres que llegan al móvil se emiten con `Eventos::emitirAOtros()`, que por
+debajo hace `broadcast(new ...)->toOthers()`. `toOthers()` excluye la conexión
+que lo origina (la del navegador del admin), identificada por la cabecera
+`X-Socket-ID`; el móvil es otra conexión, así que lo recibe.
 
 > `PedidoListoParaDelivery::broadcastAs()` sigue llamándose
 > `pedido.listo_para_delivery`. **No se renombró** porque `admin.pedidos` ya lo
 > consume en Filament y cambiarlo rompería los badges del admin.
+
+#### `App\Support\Eventos` — por qué los eventos no se emiten directamente
+
+Ningún sitio llama ya a `event()` ni a `broadcast()` a pelo. Todos pasan por:
+
+```php
+Eventos::emitir($evento);        // event($evento)
+Eventos::emitirAOtros($evento);  // broadcast($evento)->toOthers()
+```
+
+Las dos envuelven la llamada en un `try/catch` que registra un `Log::warning`
+y **sigue**. Esto arregla un fallo serio encontrado el 8/11/2026:
+
+Los ocho eventos son `ShouldBroadcastNow`, o sea que se publican en Reverb de
+forma **síncrona, dentro de la misma petición HTTP**. Si Reverb está caído, el
+cliente de Pusher lanza una excepción, y esa excepción sube por toda la pila.
+Cuando el `event()` iba **dentro de un `DB::transaction`** —que es el caso de
+`PedidoController::store`— hacía **rollback**: se perdía el pedido entero, con
+su comprobante ya subido al disco, solo porque el WebSocket no estaba
+levantado. Y levantar Reverb es un paso aparte (`backend.ps1 reverb`), así que
+olvidarlo es lo normal, no lo excepcional.
+
+El criterio es el que manda aquí: **el tiempo real es una comodidad**. Que el
+Tablero no se recargue solo es un inconveniente; que un pedido no se guarde es
+una venta perdida. Así que el fallo se registra y la operación continúa.
+
+Complemento en `config/broadcasting.php`: `connect_timeout => 1` y
+`timeout => 2` en los `client_options` de Reverb. Sin ellos, un Reverb que
+**no responde** (distinto de uno que rechaza la conexión) colgaba la petición
+hasta el timeout por defecto de Guzzle, y el cliente se quedaba esperando.
+
+> **Por qué no se usa la cola** (`ShouldBroadcast` en vez de
+> `ShouldBroadcastNow`), que sería la solución de libro: `QUEUE_CONNECTION` es
+> `database` pero **nadie ejecuta `queue:work`** (ver `scripts/backend.ps1`).
+> Los eventos se acumularían en la tabla `jobs` y el tiempo real dejaría de
+> funcionar **sin un solo error**, que es peor que esto. El día que haya un
+> worker, el camino correcto es `ShouldBroadcast` y quitar este envoltorio.
 
 ### 17.7 Filament — el panel del admin
 
@@ -1988,6 +2130,31 @@ tarea.
 pines guardados son **porcentajes de ESA imagen**. Si cambia el encuadre, los
 pines viejos apuntan a otro sitio y hay que actualizar `RELACION_MAPA`.
 
+**`admin.pedidos` sigue siendo un canal PÚBLICO con datos personales dentro**
+(encontrado el 8/11/2026, **sin arreglar**). Es exactamente el mismo fallo que
+se corrigió en `repartidores`, en el canal de al lado, y se pasó por alto:
+
+- `routes/channels.php` lo declara con autorización (`rol === 'administrador'`).
+- Pero los seis eventos que emiten ahí usan `new Channel('admin.pedidos')`, no
+  `PrivateChannel`, y **en el protocolo de Pusher los canales públicos no se
+  autorizan**: ese callback nunca se ejecuta.
+- El `broadcastWith()` de `PedidoCreado` incluye `'cliente' => nombre_completo`,
+  además de id, estado, método y total. O sea: **el nombre de la persona que
+  compra**, no solo metadatos.
+
+Quien conozca la clave pública de Reverb (`agromarket-key`, que viaja en claro
+en el handshake y está en `local.properties` y en el `.env`) y alcance el puerto
+8080 puede suscribirse y leer eso en vivo. Hoy el riesgo real es bajo porque
+todo corre en la LAN con `APP_ENV=local`, pero **en un VPS con el puerto
+expuesto deja de serlo**, y el hosting es justo el siguiente paso del proyecto.
+
+El arreglo son dos partes y no es gratis: `PrivateChannel('admin.pedidos')` en
+los seis eventos, y en Filament los listeners pasan de `echo:` a
+`echo-private:`, lo que obliga a que Echo en el navegador del admin autorice por
+la ruta `/broadcasting/auth` con **sesión web** (no la del móvil, que va con
+Bearer y guard `auth:usuario`). Hay que probar que los badges siguen
+funcionando; por eso no se toca a mitad de las pruebas de campo.
+
 ---
 
 ### 21.3 Lo que ya se arregló (para no volver a listarlo)
@@ -1998,6 +2165,12 @@ que no tenerla.
 
 | Qué | Cuándo |
 |---|---|
+| `repartidor/viaje-actual` devolviendo `{}` en vez de nada — **el modo repartidor entero era inservible** (§13.1) | 8/11/2026 |
+| Un Reverb caído haciendo **rollback del pedido** (`App\Support\Eventos`, §17.6) | 8/11/2026 |
+| Reverb que no responde colgando la petición (timeouts de 1 y 2 s en `broadcasting.php`) | 8/11/2026 |
+| Dos notificaciones de pedidos distintos pisándose (`notify(tag, id)` + requestCode por `tipo:pedido_id`, §14.3) | 8/11/2026 |
+| Entrar al carrito saltando al Checkout por el `saveState` de otro `navigate` (§8.2) | 8/11/2026 |
+| El pin del mapa opcional en delivery, en cliente y servidor (§10.2) | 8/11/2026 |
 | `Provisional()` y los dos `EnConstruccion()` | 7/11/2026 |
 | `AuthApi.login()` + `LoginRequest` (cero llamadas) | 7/11/2026 |
 | `PedidoAsignadoDelivery` (evento que nadie disparaba) | 7/11/2026 |
@@ -2071,32 +2244,79 @@ activar sin ninguna, compilar, y leer el `missing_rules.txt` que genera AGP.
 
 ---
 
-### 21.5 Lo que falta probar en celular físico
+### 21.5 Las pruebas en celular físico — hechas el 8/11/2026
 
-El emulador no sirve para esto.
+**Los 13 casos de la fase 1 de `PRUEBAS.md` pasan**, en un Infinix X6871 contra
+el backend real en la LAN. El detalle de cada caso está en `PRUEBAS.md`; aquí
+solo lo que cambia la lectura de este documento:
 
-1. **El WebSocket** (§15.6). El emulador falla con `ECONNABORTED ... from /::`:
-   `java-websocket` usa un `Socket` normal, que prefiere IPv6, y el emulador se
-   inventa direcciones `fec0::/10` que no llevan a ningún sitio. No es un bug de
-   la app y no tiene arreglo por código. Concretamente hay que ver: aprobar una
-   postulación de repartidor en Filament y que el Perfil y el acceso al modo
-   cambien **sin tocar nada**; y pasar un pedido a `listo_para_delivery` estando
-   en el Tablero y que la lista se recargue sola. Diagnóstico con
-   `adb logcat -s Realtime:D`.
-2. **La entrega real de FCM**: aprobar un pedido en Filament y comprobar que la
-   notificación llega y que el toque abre el seguimiento de **ese** pedido.
-3. **El flujo del repartidor completo**: aceptar un viaje, ver el pin del
-   cliente, escanear el QR y que suba el balance; y la cola offline con modo
-   avión.
-4. **El login tras el cambio de tenant** (29/10/2026). La sesión cacheada contra
-   `common` ya no cuadra con la nueva authority, así que hay que esperar tener
-   que iniciar sesión otra vez. Si se atasca:
-   `adb shell pm clear ec.uleam.fcvt.agromarket` (borra también la sesión y el
-   registro del token de FCM).
-5. **El seguimiento en un pedido de retiro**, que es código nuevo del 7/11: que
-   NO salga el QR, que salga la tarjeta de "listo para retirar" y que la línea
-   de tiempo tenga cuatro pasos y no cinco.
+1. **El WebSocket funciona en celular** (§15.6). Lo que fallaba era el
+   emulador, con `ECONNABORTED ... from /::`: `java-websocket` usa un `Socket`
+   normal, que prefiere IPv6, y el emulador se inventa direcciones `fec0::/10`
+   que no llevan a ningún sitio. Nunca fue un bug de la app. En el teléfono los
+   **dos canales privados** quedaron probados: aprobar una postulación hizo
+   cambiar el Perfil y aparecer el modo repartidor **sin tocar la app**
+   (`private-usuario.{id}` → `refrescarUsuario()`), y pasar un pedido a
+   `listo_para_delivery` con el Tablero abierto recargó la lista al instante
+   (`private-repartidores`). También quedó probada la autorización: con el
+   usuario **sin aprobar**, `/api/broadcasting/auth` responde **403** y la
+   suscripción no se produce, que es el arreglo de seguridad del canal.
+2. **FCM entrega de verdad**, y en las tres situaciones: app en primer plano
+   (la dibuja `onMessageReceived`), en segundo plano (la dibuja el SDK) y
+   **cerrada por el usuario** —deslizada de recientes—, donde el sistema
+   **resucita el proceso** para entregarla. El toque abre el seguimiento del
+   pedido correcto, y Atrás deja en Mis pedidos.
+3. **El flujo del repartidor, completo**: aceptar el viaje, ver el pin del
+   cliente en el mapa en modo lectura, escanear el QR, el pedido a `entregado`
+   y el balance subiendo $0.25. Y la cola offline en **modo avión**: el escaneo
+   se guarda, y al recuperar la red `WorkManager` lo sincroniza solo.
+4. **El pedido de retiro** se comporta como debe: no sale QR, sale la tarjeta
+   del punto de retiro y la línea de tiempo tiene cuatro pasos.
+5. **El QR generado por la app es legible por un lector ajeno**, y da
+   `{id}:{hash}` como texto plano.
 
-> El punto 3 **es el tercer objetivo específico de la tesis**: "realizar pruebas
+> El punto 3 **era el tercer objetivo específico de la tesis**: "realizar pruebas
 > end-to-end del flujo completo, desde la creación del pedido hasta la entrega
-> validada y el registro del incentivo al repartidor". No es trabajo suelto.
+> validada y el registro del incentivo al repartidor". Queda cumplido y
+> verificado en hardware real.
+
+**Una limitación que es de Android, no del código:** si el usuario entra en
+Ajustes y pulsa **Forzar detención**, el paquete queda en *stopped state* y el
+sistema **no entrega ninguna notificación** hasta que alguien abra la app a
+mano. Pasa con cualquier app y no se puede evitar desde el código. Distinto de
+cerrarla deslizándola, que sí entrega (punto 2).
+
+**Lo que sigue sin probarse es la fase 2**: el APK **firmado**, la huella de
+firma registrada en Azure y, con eso, **R8 en ejecución** (§21.2). Es lo único
+que queda entre el código y la entrega.
+
+### 21.6 El login tras el cambio de tenant
+
+La sesión cacheada contra `common` ya no cuadra con la authority nueva
+(29/10/2026), así que hay que esperar tener que iniciar sesión otra vez. Si se
+atasca: `adb shell pm clear ec.uleam.fcvt.agromarket`, que borra también la
+sesión y el registro del token de FCM.
+
+### 21.7 Decisiones planteadas y sin resolver
+
+Salieron probando en el celular el 8/11/2026. **Ninguna está implementada**, y
+las tres son opcionales: nada de lo documentado las exige.
+
+| Idea | Coste | A favor / en contra |
+|---|---|---|
+| **Prefijo en el QR** (`AGROMKT:13:<hash>` en vez de `13:<hash>`) | 2 líneas, solo Android | A favor: un código ajeno con forma `12:34` dejaría de llegar al servidor. En contra: hay pedidos ya emitidos con el formato viejo, así que el escáner tendría que aceptar los dos. **No usar algo con forma de URI** (`agromarket://`) mientras no haya deep links registrados |
+| **Mostrar el QR sin internet** | Caché en `SeguimientoPedidoViewModel` | A favor: el QR es un dato que ya no cambia, y el cliente puede no tener datos en el punto de entrega. Hoy sin red la pantalla no lo puede dibujar. Es robustez de una regla ya documentada, no función nueva |
+| **Historial de viajes en la Billetera** | Pantalla nueva + recuperar `GET repartidor/mis-viajes` de git | Es **alcance nuevo**: la pantalla nunca existió. El endpoint se borró el 7/11 por "código muerto", y eso fue un error de lectura mío: *nadie lo llamaba* significaba "la pantalla nunca se hizo", no "no hace falta" |
+
+Hay además cuatro cosas menores anotadas y **no arregladas**, todas de bajo
+impacto:
+
+- Un código con forma `12:34` pasa el filtro local del escáner y provoca una
+  petición inútil. Peor: **sin red se encola** con el mensaje "Guardado sin
+  red", y el usuario cree que se registró algo que el servidor va a rechazar.
+- Los mensajes de validación 422 de Laravel llegan **en inglés** y
+  `mensajeApi` los muestra tal cual en la UI.
+- El comprobante se guarda en disco **antes** de la transacción, así que un
+  rollback deja el archivo huérfano en `storage/app/public`.
+- `APP_URL=localhost:8000` hace que Filament solo funcione bien desde la PC;
+  para administrar desde otro dispositivo hay que poner la IP.

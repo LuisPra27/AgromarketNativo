@@ -1,14 +1,22 @@
 # Plan de pruebas y entrega
 
-Escrito el 7/11/2026, para ejecutar en la mañana del 8.
+Escrito el 7/11/2026. **Fases 0 y 1 ejecutadas el 8/11/2026; la fase 2 sigue
+pendiente.**
 
-Todo el código está escrito y las dos variantes compilan (`assembleDebug` y
-`assembleRelease`). Lo que falta **no es código, es ejecución**: el backend sin
-reconstruir, las pruebas en celular físico y el APK firmado. Este documento es
-el orden en que hay que hacerlo, porque cada fase depende de la anterior.
+| Fase | Qué valida | Estado |
+|---|---|---|
+| 0 — Backend | Que el backend reconstruido y migrado responde | **Hecha** |
+| 1 — Celular físico | Que la migración funciona de punta a punta | **Hecha, 13/13** |
+| 2 — APK firmado | Que la app funciona **el día de la entrega** | **Pendiente** |
 
-Las fases 0 y 1 son las que validan la migración. La fase 2 es la que decide si
-la app funciona **el día de la entrega**, y es la que no se puede improvisar.
+Las fases 0 y 1 validan la migración y ya está hecho: los 13 casos pasan en
+hardware real, y en el camino salieron **seis bugs** que ni compilar ni el
+emulador habrían encontrado (§1.4). La fase 2 es la que decide si la app
+funciona el día de la entrega, y es la que **no se puede improvisar**, porque
+hay que esperar a que Azure propague la huella de firma.
+
+Las fases 0 y 1 se dejan escritas en pasado, con sus resultados, para poder
+**repetirlas** cuando el código cambie o haya que demostrarlo ante el tribunal.
 
 ---
 
@@ -18,10 +26,16 @@ la app funciona **el día de la entrega**, y es la que no se puede improvisar.
 > ejecutar un `.ps1`. Si PowerShell se niega a correr el script:
 > `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
-## Fase 0 — Backend (15 min, en la PC)
+## Fase 0 — Backend — **HECHA el 8/11/2026**
+
+Los diez archivos PHP pasaron `php -l` sin errores, la imagen se reconstruyó,
+la migración `fcm_token` se aplicó (verificado con `\d usuarios`: la columna se
+llama `fcm_token` y no `expo_push_token`) y `GET /api/facultades` devuelve las
+seis facultades. Se deja el procedimiento para repetirlo.
+
 
 El backend **no monta volumen**: los cambios en PHP no existen hasta reconstruir
-la imagen. Y hay una migración nueva sin aplicar, así que estos dos pasos van
+la imagen. Y cuando hay una migración nueva sin aplicar, esos dos pasos van
 juntos y en este orden.
 
 ### 0.1 Comprobar la sintaxis antes de reconstruir
@@ -50,11 +64,11 @@ Cada uno tiene que decir `No syntax errors detected`.
 ```
 
 ```bash
-.\scriptsackend.ps1 rebuild
+.\scripts\backend.ps1 rebuild
 ```
 
 ```bash
-.\scriptsackend.ps1 reverb
+.\scripts\backend.ps1 reverb
 ```
 
 `rebuild` reconstruye la imagen **y** arranca el contenedor. Alternativa más
@@ -64,7 +78,7 @@ pasos y abren Docker Desktop si está cerrado.
 ### 0.3 La migración
 
 ```bash
-.\scriptsackend.ps1 migrate
+.\scripts\backend.ps1 migrate
 ```
 
 Renombra `usuarios.expo_push_token` a `fcm_token`. **Sin esto el backend
@@ -96,59 +110,101 @@ Seis facultades en JSON. Si esto va, la red y la base están bien.
 
 ---
 
-## Fase 1 — Celular físico (1–2 h)
+## Fase 1 — Celular físico — **HECHA el 8/11/2026, 13/13**
 
-El emulador **no sirve** para la mitad de esto. El WebSocket no conecta desde
+Ejecutada en un **Infinix X6871** (Android 14, XOS) contra el backend real en la
+LAN, con el teléfono y la PC en la misma WiFi. Todos los casos pasan.
+
+El emulador **no servía** para la mitad de esto: el WebSocket no conecta desde
 ahí por un problema de IPv6 del propio emulador (`ECONNABORTED ... from /::`),
-y no es un bug de la app.
+y quedó confirmado que **no era un bug de la app**.
 
-### 1.1 Preparar
+### 1.1 Preparar (para repetirlo)
 
-1. **IP de la PC en la WiFi**: `ipconfig`, y buscar la IPv4 del adaptador WiFi.
-2. En `D:\Agromarket\local.properties`, poner `API_HOST=http://ESA_IP:8000`.
-   Va a `BuildConfig`, así que **cambiar esto obliga a recompilar**.
-3. **El celular en la misma WiFi.**
-4. **Desinstalar del celular `com.example.agromarket`**, la app vieja del
-   proyecto base: el sistema la ve como otra app distinta.
-5. `.\gradlew installDebug`
+1. **IP de la PC en la WiFi**: `ipconfig`. Ojo: si la PC tiene cable **y** WiFi
+   hay dos IPv4, y la buena es la del adaptador WiFi. Aquí fueron
+   `192.168.100.12` (WiFi) y `.13` (Ethernet).
+2. En `D:\Agromarket\local.properties`, `API_HOST=http://ESA_IP:8000`. Va a
+   `BuildConfig`, así que **cambiarlo obliga a recompilar**.
+3. El celular en la misma WiFi.
+4. `.\gradlew installDebug`
 
 > **Trampa que no está en ningún log:** el firewall de Windows bloquea las
 > conexiones entrantes por defecto, así que el celular no verá los puertos 8000
 > y 8080 aunque todo esté bien en la PC. **Pruébalo antes de culpar a la app**:
 > abre `http://ESA_IP:8000/api/facultades` en el navegador *del celular*. Si no
-> carga, es el firewall, no el código.
+> carga, es el firewall.
 
 `adb` está en `D:\Android\Sdk\platform-tools` y **no** está en el PATH.
 
-### 1.2 Lo que hay que probar, y qué prueba cada cosa
+### 1.2 Resultado, caso por caso
 
-Antes hace falta una cuenta real `@live.uleam.edu.ec` (el login es solo
-Microsoft) y, para el modo repartidor, aprobar su postulación en Filament.
+| # | Qué se probó | Resultado |
+|---|---|---|
+| 1 | Login con la cuenta institucional | OK. Entra y, sin cédula, cae en Completar perfil |
+| 2 | Buscar `plata` en el catálogo | OK. Encuentra "Chifles **plátano** 100g" — las tildes se ignoran |
+| 3 | Pedido de **delivery** con comprobante y pin | OK. Llega a Filament con su imagen y su pin |
+| 4 | Aprobarlo en Filament **sin tocar el celular** | OK, y el QR apareció **inmediatamente** |
+| 5 | Leer ese QR con otro teléfono | OK. Da `13:<hash>` como **texto plano**, que es lo correcto: no es una URL y ningún lector ofrece abrir nada |
+| 6 | Pedido de **retiro** y su seguimiento | OK. Sin QR, con la tarjeta del punto de retiro y **4** pasos |
+| 7 | Postular a repartidor y aprobarlo | OK. El Perfil y el acceso al modo cambian **sin tocar la app** |
+| 8 | Con el Tablero abierto, pasar un pedido a `listo_para_delivery` | OK. La lista se recarga **al instante**, visto en el momento |
+| 9 | Aceptar el viaje y ver el pin del cliente | OK. Probado con **varios pines** en sitios distintos: todos caen donde se marcaron |
+| 10 | Escanear el QR del cliente | OK. Pasa a `entregado` y el balance sube $0.25 |
+| 11 | Escanear en **modo avión** | OK. Se guarda; al reconectar se sincroniza solo y el balance subió a $0.50 |
+| 12 | Notificación con la app cerrada | OK. Ver abajo, que tiene matices |
+| 13 | Atrás desde la notificación | OK. Deja en **Mis pedidos**, no en el Catálogo |
 
-| # | Qué hacer | Qué tiene que pasar | Qué prueba |
-|---|---|---|---|
-| 1 | Entrar con la cuenta institucional | Entra; si no tiene cédula, cae en Completar perfil | MSAL + la validación de dominio |
-| 2 | Catálogo: buscar `platano` | Encuentra **plátano** | `util/Texto.kt` (tildes) |
-| 3 | Pedido de **delivery** con comprobante y pin en el mapa | Llega a Filament con su imagen y su pin | multipart + el mapa |
-| 4 | Aprobarlo en Filament **sin tocar el celular** | A los ~10 s aparece el QR solo | el polling de Seguimiento |
-| 5 | Leer ese QR con un lector externo | Dice `{id}:{hash}` | `util/Qr.kt` |
-| 6 | Pedido de **retiro**, y abrir su seguimiento | **NO** sale QR, sale la tarjeta del punto de retiro, y la línea de tiempo tiene **4** pasos | el arreglo del 7/11 |
-| 7 | Postular a repartidor y aprobarlo en Filament | El Perfil y el acceso al modo cambian **sin tocar nada** | `private-usuario.{id}` → `refrescarUsuario()` |
-| 8 | Con el Tablero abierto, pasar un pedido a `listo_para_delivery` | La lista se recarga sola | `private-repartidores` |
-| 9 | Aceptar un viaje y ver el pin del cliente | Se ve el mapa en modo lectura | `MapaCampus` sin `onPinCambiado` |
-| 10 | Escanear el QR del cliente | Pasa a entregado y **sube el balance** | el ciclo completo |
-| 11 | Repetir el escaneo en **modo avión** | Se guarda; al quitar el modo avión se sincroniza solo | la cola offline (WorkManager) |
-| 12 | Aprobar un pedido en Filament con la app **cerrada** | Llega la notificación, y al tocarla abre **ese** pedido | FCM + `DestinoPush` |
-| 13 | Atrás desde ahí | Deja en **Mis pedidos**, no en el Catálogo | los dos saltos de navegación |
-
-Los **7, 8 y 11** son los que nunca se han podido probar. Son también los tres
-que más fácil se caen en la demostración.
+**Los casos 7, 8 y 11 son los que nunca se habían podido probar**, y son los
+tres que más fácil se caen en la demostración. Los tres pasan.
 
 Para ver qué pasa por dentro:
 
 ```bash
 D:\Android\Sdk\platform-tools\adb logcat -s Realtime:D Push:D
 ```
+
+### 1.3 Las cuatro situaciones de una notificación
+
+El caso 12 se partió en cuatro, porque "app cerrada" significa cosas distintas:
+
+| Situación | ¿Llega? | Quién la dibuja |
+|---|---|---|
+| App en primer plano | Sí | `onMessageReceived` (nuestro código) |
+| App en segundo plano | Sí | El SDK de Firebase |
+| **Cerrada por el usuario** (deslizada de recientes) | **Sí** | El SDK. El sistema **resucita el proceso** para entregarla |
+| **Forzar detención** desde Ajustes | **No** | Nadie, hasta que el usuario abra la app a mano |
+
+La última fila es comportamiento de Android, no un fallo del proyecto: el
+paquete queda en *stopped state* y no se le entrega nada. Pasa con cualquier
+app y **no se puede evitar desde el código**. No hacía falta provocarlo para
+comprobarlo.
+
+### 1.4 Lo que salió mal, y que no se habría visto de otra forma
+
+Seis bugs, tres bloqueantes. Están arreglados y explicados en
+`ARQUITECTURA.md` §21.3, pero el que justifica esta fase entera es uno:
+
+> **`repartidor/viaje-actual` devolvía `{}` en vez de nada**, porque
+> `JsonResponse` convierte un `null` en objeto vacío. El cliente lo leía como
+> un pedido real y creía que **siempre** había un viaje en curso, así que el
+> Tablero no pedía nunca los disponibles. **El modo repartidor entero era
+> inservible.** Hacen falta tres cosas a la vez para verlo —un repartidor
+> aprobado, sin viaje en curso, y alguien mirando— y hasta este día no se
+> habían juntado nunca.
+
+Eso no lo detecta compilar, ni un test de DTOs, ni el emulador. Lo detecta
+alguien usando la app.
+
+Dos cosas más que conviene recordar al repetir las pruebas:
+
+- **Un repartidor no puede entregarse a sí mismo** (`disponibles`, en
+  `PedidoController`, excluye `cliente_id == $usuario->id`). Si el Tablero sale
+  vacío con un pedido en `listo_para_delivery`, es esto y no un fallo del
+  tiempo real. Hace falta un **segundo** usuario cliente.
+- Los `adb` se cortan al desconectar el cable, y un `logcat` en segundo plano
+  **no sobrevive**. Para una sesión larga es más fiable `adb logcat -d` a
+  demanda que dejar uno grabando.
 
 ---
 
@@ -215,9 +271,20 @@ sin ejecutarlo.
 
 ---
 
-## Si solo hay tiempo para una cosa
+## Lo único que queda
 
-La **fase 0**, porque sin ella no hay backend; y de la fase 1, los casos **7, 8
-y 11**, que son los únicos que no se han visto funcionar nunca.
+La **fase 2**, y dentro de ella lo que de verdad importa es que **R8 no se ha
+verificado nunca en ejecución**. Que `assembleRelease` compile solo prueba que
+R8 no aborta; lo que R8 rompe —un DTO que deja de deserializar, una clase que
+se instancia por reflexión y ya no está— se ve con el APK instalado y
+corriendo.
 
-La fase 2 puede esperar un día, pero **no** puede esperar al día de la entrega.
+Orden sugerido, porque hay una espera en medio:
+
+1. Crear el keystore (2.1) y sacar la huella (2.2).
+2. **Registrarla en Azure y esperar** a que propague. Esto es lo que no se
+   puede hacer a última hora.
+3. Firmar, instalar y repasar los casos 1, 3, 7, 10 y 12 (2.3).
+
+Si el login falla solo en release, es la huella de Azure. Si falla otra cosa
+solo en release, es R8.

@@ -40,7 +40,7 @@ El tráfico http sin cifrar está permitido **solo en debug** (`app/src/debug/An
 
 - `CLAUDE.md` — contexto, convenciones, decisiones y estado del avance.
 - `GUIA.md` — los pasos de la migración por áreas, con las trampas de cada uno.
-- `PRUEBAS.md` — el plan para validar lo que falta: backend, celular físico y APK
+- `PRUEBAS.md` — las pruebas: fases 0 (backend) y 1 (celular físico, 13/13) hechas el 8/11/2026 y escritas en pasado para repetirlas; queda la fase 2, el APK firmado
   firmado, en el orden en que hay que hacerlo.
 - `ARQUITECTURA.md` — cómo funciona el código hoy: qué hace cada pieza, quién la
   llama y por qué está escrita así. Para retomar el proyecto sin releerlo entero.
@@ -57,6 +57,20 @@ Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
    método de entrega y total). Ahora el evento usa `PrivateChannel('repartidores')` y el cliente se
    suscribe a `private-repartidores` con `subscribePrivate`.
 
+
+0.b **`admin.pedidos` sigue siendo publico, y lleva el nombre del cliente dentro.** Encontrado el
+   8/11/2026 documentando: es **el mismo fallo del punto 0**, en el canal de al lado, y se paso por
+   alto al arreglar aquel. `routes/channels.php` lo declara con autorizacion (`rol ===
+   'administrador'`), pero los seis eventos que emiten ahi usan `new Channel('admin.pedidos')`, asi
+   que el callback nunca se ejecuta. Y el `broadcastWith()` de `PedidoCreado` incluye
+   `'cliente' => $this->pedido->cliente?->nombre_completo`, ademas de id, estado, metodo y total: es
+   **dato personal**, no solo metadato de la operacion. Quien conozca la clave publica de Reverb y
+   alcance el puerto 8080 puede suscribirse y leerlo en vivo. Hoy el riesgo es bajo porque todo
+   corre en la LAN con `APP_ENV=local`, pero **deja de serlo en un VPS con el 8080 expuesto**, que es
+   el siguiente paso del proyecto. Arreglo: `PrivateChannel` en los seis eventos **y** los listeners
+   de `NavigationBadges` de `echo:` a `echo-private:`, lo que obliga a que Echo autorice con la
+   **sesion web** del admin (no el guard `auth:usuario` del movil); hay que comprobar que los badges
+   de Filament siguen funcionando, y por eso no se toco a mitad de las pruebas de campo.
 
 1. **Validación de dominio en el backend.** `AuthController::microsoft` acepta el correo que
    devuelva Microsoft Graph sin comprobar el dominio, así que hoy **cualquier cuenta Microsoft**
