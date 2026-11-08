@@ -51,7 +51,19 @@ android {
     }
 
     buildTypes {
+        // El hash de firma del APK forma parte del redirect_uri de MSAL, y
+        // debug y release se firman con claves distintas, asi que cada
+        // variante necesita el suyo. Aqui va la forma DECODIFICADA (con / y =
+        // literales), que es la que entiende android:path; en el JSON de cada
+        // variante va la misma cadena codificada para URL (%2F, %3D).
+        // Los dos estan registrados en Azure: si falta uno, esa variante no
+        // puede iniciar sesion.
+        debug {
+            manifestPlaceholders["msalPath"] = "/GXvuMlu8mqj/7/LN2H3wXRHRfOU="
+        }
         release {
+            manifestPlaceholders["msalPath"] = "/lGIhdAgB/j5Y0RvWE3N7O1lMdMo="
+
             // Las reglas propias NO van aqui: viven en src/release/keepRules/,
             // que AGP lee solo. El keepRules{} de este bloque sirve para
             // IGNORAR las reglas que traen las librerias, no para anadir las

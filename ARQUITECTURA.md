@@ -500,12 +500,64 @@ suspend fun iniciarSesion(activity: Activity): String =
   mostrar error.
 - Scope `User.Read`, el mínimo para leer el perfil con Graph.
 
-### 7.2 `res/raw/msal_config.json`
+### 7.2 `msal_config.json` — **uno por variante**
 
-- El `redirect_uri` está atado **al paquete y a la huella de firma**. Hoy solo
-  está registrada la del keystore de debug: al firmar el APK final hay que
-  añadir su hash en Azure, o el login funcionará en desarrollo y fallará en la
-  entrega.
+El archivo **no está en `src/main`**. Hay dos, y es a propósito:
+
+```
+app/src/debug/res/raw/msal_config.json     -> hash del keystore de debug
+app/src/release/res/raw/msal_config.json   -> hash del keystore de release
+```
+
+- El `redirect_uri` está atado **al paquete y a la huella de firma**, porque el
+  hash SHA-1 del certificado va dentro del propio URI:
+
+  ```
+  msauth://ec.uleam.fcvt.agromarket/GXvuMlu8mqj%2F7%2FLN2H3wXRHRfOU%3D   <- debug
+  msauth://ec.uleam.fcvt.agromarket/lGIhdAgB%2Fj5Y0RvWE3N7O1lMdMo%3D     <- release
+  ```
+
+  Azure mantiene una **lista blanca** de URIs y rechaza la petición si el que
+  manda la app no está en ella. Meter la huella dentro hace que esa lista no
+  diga "esta app por nombre" —el nombre del paquete lo copia cualquiera— sino
+  "esta app firmada con esta clave". Los **dos** están registrados en el
+  registro "Agromarket FCVT": quitar el de debug impediría desarrollar, y no
+  tener el de release haría que el APK de entrega no pudiera iniciar sesión.
+
+- **Por qué dos archivos y no uno parametrizado:** MSAL 8.5.0 solo sabe leer su
+  configuración de un JSON, por id de recurso o por `java.io.File`
+  (`createSingleAccountPublicClientApplication(Context, int | File)`,
+  comprobado en el `.jar`). No hay builder donde inyectar el `redirect_uri`, así
+  que la única forma sin código nuevo en la ruta del login es el *source set*
+  por variante: AGP fusiona `src/main` con la del buildType activo, y cada
+  variante aporta el suyo. **El precio es que el JSON está duplicado**: si
+  cambia el `client_id` o el `tenant_id`, hay que tocar los dos.
+
+- El `android:path` del `BrowserTabActivity`, que tiene que coincidir con ese
+  `redirect_uri`, sale de un **`manifestPlaceholder`** declarado una vez por
+  buildType en `app/build.gradle.kts`:
+
+  ```kotlin
+  debug   { manifestPlaceholders["msalPath"] = "/GXvuMlu8mqj/7/LN2H3wXRHRfOU=" }
+  release { manifestPlaceholders["msalPath"] = "/lGIhdAgB/j5Y0RvWE3N7O1lMdMo=" }
+  ```
+
+  **Ojo con las dos codificaciones**, que es la trampa de esta parte: en el JSON
+  el hash va **codificado para URL** (`%2F`, `%3D`) y en el manifest va
+  **literal** (`/`, `=`). Si no cuadran, Android no entrega la respuesta de
+  Microsoft a la app y el login se queda colgado sin error claro.
+
+- El `tenant_id` es el de la ULEAM, `31a17900-7589-4cfc-b11a-f4e83c27b8ed` —
+  verificado: `uleam.edu.ec` y `live.uleam.edu.ec` resuelven al **mismo**
+  tenant. Antes era `common`, que acepta cuentas personales de Hotmail.
+- El registro de Azure vive en el directorio **personal** del autor
+  (`55d0d777-...`) y es multiinquilino. No es un error que no coincida con el
+  `tenant_id`: uno es **dónde se administra** la app, el otro **dónde inician
+  sesión** los usuarios. Es el montaje correcto cuando no hay afiliación
+  oficial con la universidad, porque no requiere permisos de la ULEAM: el
+  permiso que pide la app es `User.Read`, delegado y de bajo privilegio, que
+  cada usuario consiente por sí mismo. El control de verdad —que el correo sea
+  institucional— lo hace el backend (§17.2).
 - El `tenant_id` es el de la ULEAM, `31a17900-7589-4cfc-b11a-f4e83c27b8ed` —
   verificado: `uleam.edu.ec` y `live.uleam.edu.ec` resuelven al **mismo**
   tenant. Antes era `common`, que acepta cuentas personales de Hotmail.

@@ -208,44 +208,124 @@ Dos cosas más que conviene recordar al repetir las pruebas:
 
 ---
 
-## Fase 2 — APK de entrega (1 h)
+## Fase 2 — APK de entrega — **2.1, 2.2 y 2.2b hechos el 8/11/2026**
 
-Esto es lo que puede dejar la app **inservible el día de la entrega**, y lo que
-no se puede hacer a última hora, porque hay que esperar a que Azure propague.
+Esto es lo que puede dejar la app **inservible el día de la entrega**. El
+keystore existe, los dos hashes están registrados en Azure y la app ya manda el
+URI que le toca en cada variante. **Queda 2.3: firmar de verdad y ejecutar**,
+que es lo único que verifica R8.
 
-### 2.1 Crear el keystore, FUERA del repo
+### 2.1 Crear el keystore, FUERA del repo — **HECHO el 8/11/2026**
 
-```bash
-keytool -genkeypair -v -keystore D:/Servidores/Agromarket/agromarket-release.jks -alias agromarket -keyalg RSA -keysize 2048 -validity 10000
+```powershell
+& "D:\Android Studio\jbr\bin\keytool.exe" -genkeypair -v -keystore "D:\Servidores\Agromarket\agromarket-release.jks" -alias agromarket -keyalg RSA -keysize 2048 -validity 10000
 ```
+
+Resultado: RSA 2048, `SHA384withRSA`, válido hasta el **26 de marzo de 2054**,
+alias `agromarket`, formato **PKCS12** (el predeterminado desde JDK 9, no el
+JKS antiguo) con la clave cifrada en AES-256 y PBKDF2.
 
 **Fuera del repo a propósito.** `.gitignore` no cubre `*.jks` ni
 `keystore.properties`, así que un keystore dentro de `D:\Agromarket` se puede
-subir por accidente, y eso no se arregla borrándolo: hay que generar otro y
-volver a registrar la huella en Azure. La contraseña va en `local.properties`,
-que **sí** está en `.gitignore`.
+subir por accidente, y eso no se arregla borrándolo: queda en el historial y
+hay que generar otro y volver a registrar la huella en Azure. La contraseña va
+en `local.properties`, que **sí** está en `.gitignore`.
 
 Guarda el `.jks` y la contraseña en algún sitio del que no dependas tú mañana:
-si se pierden, no se puede volver a firmar la misma app.
+si se pierden, **no se puede volver a firmar la misma app**. Android rechaza
+una actualización firmada con otra clave, así que habría que desinstalarla de
+cada dispositivo. (Si se pierde la contraseña **antes** de registrar la huella
+y de instalar nada, no pasa nada: se borra el `.jks` y se genera otro.)
 
-### 2.2 La huella de firma, en Azure
+> **`keytool` no está en el PATH.** Ni él ni `openssl`, y el `java` de Oracle
+> que sí está en el PATH no trae `keytool` al lado. El que sirve es el del JDK
+> de Android Studio, en `D:\Android Studio\jbr\bin\keytool.exe`. Como la ruta
+> lleva espacios, en PowerShell hay que invocarlo con `&`.
 
-```bash
-keytool -exportcert -alias agromarket -keystore D:/Servidores/Agromarket/agromarket-release.jks | openssl sha1 -binary | openssl base64
+> **La contraseña, interactiva y nunca en el comando.** Nada de `-storepass`:
+> PowerShell guarda el historial en `ConsoleHost_history.txt`, así que quedaría
+> escrita en claro en el disco.
+
+> **Formato PKCS12: una sola contraseña.** No admite contraseñas distintas para
+> el almacén y para la clave. Cuando pregunte por la de la clave, Intro para
+> reutilizar la del almacén.
+
+### 2.2 La huella de firma, en Azure — **HECHO el 8/11/2026**
+
+```powershell
+& "D:\Android Studio\jbr\bin\keytool.exe" "-J-Duser.language=en" "-J-Duser.country=US" -list -v -alias agromarket -keystore "D:\Servidores\Agromarket\agromarket-release.jks"
 ```
 
-Eso da el hash que MSAL usa en el redirect URI. En el registro de Azure
-"Agromarket FCVT", plataforma Android, añadir un **segundo** URI con el paquete
-`ec.uleam.fcvt.agromarket` y ese hash (hoy solo está registrada la huella del
-keystore de **debug** de esta máquina).
+De ahí sale la línea `SHA1:` en hexadecimal, y **MSAL la quiere en base64**.
+El hash obtenido fue:
 
-Hay que añadirlo, no reemplazarlo: si quitas el de debug, dejas de poder
-desarrollar.
+| Variante | SHA-1 en base64 |
+|---|---|
+| debug (`~/.android/debug.keystore`) | `GXvuMlu8mqj/7/LN2H3wXRHRfOU=` |
+| release (`agromarket-release.jks`) | `lGIhdAgB/j5Y0RvWE3N7O1lMdMo=` |
+
+En Azure, registro **Agromarket FCVT** → *Autenticación* → *Agregar URI de
+redireccionamiento* → plataforma **Android**, paquete
+`ec.uleam.fcvt.agromarket` y ese hash. Queda así:
+
+```
+msauth://ec.uleam.fcvt.agromarket/lGIhdAgB%2Fj5Y0RvWE3N7O1lMdMo%3D
+```
+
+**Añadir, no reemplazar.** Los dos hacen falta: sin el de debug no se puede
+desarrollar, sin el de release el APK de entrega no puede iniciar sesión.
+
+Tres trampas de este paso, que es donde se fue el tiempo:
+
+1. **El comando con tuberías de la versión anterior de este documento estaba
+   mal**, y era el peor tipo de error porque **no falla, da un hash
+   equivocado**. Era
+   `keytool -exportcert | openssl sha1 -binary | openssl base64`, y en
+   PowerShell las **tuberías son de objetos, no de bytes**: el SHA-1 binario se
+   reinterpreta como texto antes de llegar al `base64`. Un hash equivocado en
+   Azure significa que el login funciona en debug y falla en la entrega, que es
+   justo lo que este paso existe para evitar. Por eso ahora se lee el hex con
+   `-list -v` y la conversión a base64 se hace aparte.
+2. **`keytool -list -v` revienta en español**, con
+   `MissingFormatArgumentException: Format specifier '%2$s'` dentro de
+   `withWeakConstraint`: el mensaje traducido de aviso de algoritmo débil tiene
+   dos huecos y el código solo pasa uno. Es un bug de localización del JDK, no
+   del keystore — llega a leerlo entero y muere al imprimirlo. De ahí los
+   `-J-Duser.language=en`, que fuerzan el idioma del JVM.
+3. **Esos `-J` hay que ponerlos entre comillas en PowerShell.** Sin comillas,
+   PowerShell parte el argumento en dos y `keytool` responde
+   *"Opción no permitida: .language=en"*. Con comillas pasa literal.
+
+> Sin la contraseña se puede leer el alias y la fecha de creación, pero sale
+> `Certificate chain length: 0`: el **certificado** es la parte cifrada, y es
+> justo la que lleva la huella.
+
+### 2.2b La app tiene que mandar el URI correcto
+
+Registrar los dos hashes en Azure **no basta**: Azure los acepta, pero la app
+solo manda uno. Hasta el 8/11/2026 el `redirect_uri` estaba escrito a mano en
+`src/main`, o sea compartido por las dos variantes, así que un APK de release
+habría mandado el URI de **debug** y el login se habría quedado colgado sin
+error claro.
+
+Arreglado con un `msal_config.json` **por variante** más un
+`manifestPlaceholder` por buildType. El detalle y el porqué están en
+ARQUITECTURA.md §7.2; aquí basta con saber que **si alguna vez cambia el
+keystore, hay que tocar tres sitios**: Azure, el JSON de esa variante y el
+placeholder de `app/build.gradle.kts`.
+
+Verificado el 8/11/2026 sin firmar nada: el APK de release contiene el
+`redirect_uri` de release (dentro del APK el archivo aparece como
+`res/Fp.json`, porque en release AAPT2 acorta las rutas de recursos) y su
+manifest fusionado lleva el `android:path` que le corresponde.
 
 ### 2.3 Firmar, instalar y repetir lo esencial
 
-Con `signingConfig` apuntando al keystore y la contraseña leída de
-`local.properties`:
+**Esto es lo que falta.** Hoy `assembleRelease` produce
+`app-release-unsigned.apk`: no hay `signingConfig`, así que el APK no se
+puede instalar. Hace falta declararlo en `app/build.gradle.kts` leyendo la
+contraseña de `local.properties`, que ya se lee ahí para `API_HOST` y **sí**
+está en `.gitignore`. Con eso:
 
 ```bash
 .\gradlew :app:assembleRelease
@@ -279,12 +359,13 @@ R8 no aborta; lo que R8 rompe —un DTO que deja de deserializar, una clase que
 se instancia por reflexión y ya no está— se ve con el APK instalado y
 corriendo.
 
-Orden sugerido, porque hay una espera en medio:
+Lo de 2.1 y 2.2 ya está, y con ello la espera de Azure, que era lo que no se
+podía dejar para el final. Queda **2.3 entero**:
 
-1. Crear el keystore (2.1) y sacar la huella (2.2).
-2. **Registrarla en Azure y esperar** a que propague. Esto es lo que no se
-   puede hacer a última hora.
-3. Firmar, instalar y repasar los casos 1, 3, 7, 10 y 12 (2.3).
+1. Declarar el `signingConfig` en `app/build.gradle.kts`, con la contraseña en
+   `local.properties`.
+2. `assembleRelease`, instalar el APK **firmado** y repasar los casos 1, 3, 7,
+   10 y 12 de la fase 1.
 
 Si el login falla solo en release, es la huella de Azure. Si falla otra cosa
 solo en release, es R8.

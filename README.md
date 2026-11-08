@@ -72,18 +72,42 @@ Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
    **sesion web** del admin (no el guard `auth:usuario` del movil); hay que comprobar que los badges
    de Filament siguen funcionando, y por eso no se toco a mitad de las pruebas de campo.
 
-1. **Validación de dominio en el backend.** `AuthController::microsoft` acepta el correo que
-   devuelva Microsoft Graph sin comprobar el dominio, así que hoy **cualquier cuenta Microsoft**
-   (incluida una personal de Hotmail) puede registrarse como cliente. El login solo con Microsoft se
-   eligió justamente para limitar la app a gente de la ULEAM, y ese control tiene que estar en el
-   servidor: el endpoint acepta cualquier token de Graph que le manden, venga de la app o de Postman.
-   Arreglo: rechazar con 403 si el correo no termina en `@live.uleam.edu.ec` ni `@uleam.edu.ec`.
-   Complementario, no sustituto: usar el tenant de la ULEAM en MSAL en vez de `common`.
+1. ~~**Validacion de dominio en el backend.**~~ **Cerrado.** `AuthController` tiene
+   `DOMINIOS_INSTITUCIONALES` (`uleam.edu.ec`, `live.uleam.edu.ec`) y `esCorreoInstitucional()`
+   compara el dominio **completo** partiendo por la arroba, no con `str_ends_with`, que dejaria
+   pasar `atacante@uleam.edu.ec.otrodominio.com`. Devuelve **403** —la cuenta de Microsoft es
+   valida, lo que no vale es que no sea de la ULEAM— y es el control real, porque el endpoint
+   acepta cualquier token de Graph, venga de la app o de Postman. Complementariamente,
+   `msal_config.json` ya no usa `common`: apunta al inquilino de la ULEAM
+   (`31a17900-7589-4cfc-b11a-f4e83c27b8ed`, verificado contra el endpoint publico de
+   descubrimiento de Microsoft).
 
-2. **Huella de firma del APK de entrega en Azure.** El redirect URI de MSAL está atado al paquete
-   **y a la huella de firma**. Hoy solo está registrada la del keystore de debug de esta máquina.
-   Cuando se firme el APK final habrá que añadir su hash como segundo URI de redirección, o el login
-   funcionará en desarrollo y fallará en la entrega.
+2. **Huella de firma del APK de entrega en Azure.** **Hecho el 8/11/2026.** El keystore de
+   release vive **fuera del repo**, en `D:\Servidores\Agromarket\agromarket-release.jks`, porque
+   `.gitignore` no cubre `*.jks` ni `keystore.properties` y un keystore subido por accidente no se
+   arregla borrandolo: hay que generar otro y volver a registrar la huella.
+
+   En Azure hay ahora **dos** URI de redireccion de Android, y los dos hacen falta: el hash va
+   dentro del URI, y debug y release se firman con claves distintas.
+
+   | Variante | Hash SHA-1 en base64 |
+   |---|---|
+   | debug (`~/.android/debug.keystore`) | `GXvuMlu8mqj/7/LN2H3wXRHRfOU=` |
+   | release (`agromarket-release.jks`) | `lGIhdAgB/j5Y0RvWE3N7O1lMdMo=` |
+
+   La app manda el que toca gracias al `msal_config.json` por variante y al `manifestPlaceholder`
+   de `build.gradle.kts` (ver ARQUITECTURA.md §7.2). Verificado: el APK de release contiene el
+   `redirect_uri` de release y su manifest fusionado el `android:path` que le corresponde.
+
+   **Queda una cosa por hacer aqui:** firmar de verdad el APK. Hace falta un `signingConfig` que
+   lea la contrasena de `local.properties` (que **si** esta en `.gitignore`), porque hoy
+   `assembleRelease` produce `app-release-unsigned.apk`.
+
+   Pendiente tambien, y ajeno a la firma: el aviso de Azure *"End users cannot grant consent to
+   newly registered multitenant apps without verified publishers"*. Las cuentas que ya entraron
+   consintieron en su dia —incluso desde el Expo, porque es el **mismo** `client_id`—, asi que no
+   prueban nada. **Hay que probar con una cuenta de la ULEAM que nunca haya usado la app**; si le
+   sale la pantalla de consentimiento y puede aceptar, el tema esta cerrado.
 
 3. **Reglas de R8 para el build de release.** Hecho **a nivel de build** el 7/11/2026:
    `optimization { enable = true }` y `assembleRelease` compila, con `missing_rules.txt` vacío. Las

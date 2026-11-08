@@ -63,7 +63,7 @@
                 <data
                     android:scheme="msauth"
                     android:host="ec.uleam.fcvt.agromarket"
-                    android:path="/GXvuMlu8mqj/7/LN2H3wXRHRfOU=" />
+                    android:path="${msalPath}" />
             </intent-filter>
         </activity>
 
