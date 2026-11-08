@@ -52,8 +52,12 @@ android {
 
     buildTypes {
         release {
+            // Las reglas propias NO van aqui: viven en src/release/keepRules/,
+            // que AGP lee solo. El keepRules{} de este bloque sirve para
+            // IGNORAR las reglas que traen las librerias, no para anadir las
+            // nuestras: no tiene ningun file() y descarta lo que se le pase.
             optimization {
-                enable = false
+                enable = true
             }
         }
     }

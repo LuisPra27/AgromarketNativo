@@ -1,0 +1,16 @@
+# Reglas propias de R8 para el build de release.
+#
+# La mayoria de las librerias traen las suyas dentro del artefacto
+# (META-INF/proguard), asi que aqui solo va lo que R8 pide a gritos. Si R8
+# vuelve a fallar, lee app/build/outputs/mapping/release/missing_rules.txt:
+# AGP escribe ahi las reglas que faltan, ya listas para copiar.
+
+# nimbus-jose-jwt (dependencia de MSAL) referencia clases opcionales de Google
+# Tink para Ed25519 y XChaCha20. Tink NO esta en el classpath porque no usamos
+# esos algoritmos: el login de Microsoft firma con RSA. Sin estos -dontwarn, R8
+# trata las referencias ausentes como error y aborta la compilacion.
+-dontwarn com.google.crypto.tink.subtle.Ed25519Sign$KeyPair
+-dontwarn com.google.crypto.tink.subtle.Ed25519Sign
+-dontwarn com.google.crypto.tink.subtle.Ed25519Verify
+-dontwarn com.google.crypto.tink.subtle.X25519
+-dontwarn com.google.crypto.tink.subtle.XChaCha20Poly1305
