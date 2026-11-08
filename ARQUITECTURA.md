@@ -223,6 +223,73 @@ apuntaba a una IP muerta, fallando en silencio. Derivándolo, es imposible.
 `WS_PORT` (8080) y `WS_KEY` (`agromarket-key`) tienen valor por defecto y se
 pueden sobreescribir desde `local.properties`.
 
+### 4.1b La firma del APK de release — `app/build.gradle.kts`
+
+El mismo patrón que `API_HOST`: nada secreto en el repo, todo en
+`local.properties`, que está en `.gitignore`.
+
+```kotlin
+val keystoreArchivo = localProps.getProperty("KEYSTORE_FILE")?.let { file(it) }
+val keystoreClave: String? = localProps.getProperty("KEYSTORE_PASSWORD")
+val keystoreAlias: String = localProps.getProperty("KEYSTORE_ALIAS") ?: "agromarket"
+val sePuedeFirmar = keystoreArchivo?.exists() == true && !keystoreClave.isNullOrBlank()
+```
+
+**El keystore vive fuera del repo**, en `D:\Servidores\Agromarket\`, porque
+`.gitignore` no cubre `*.jks` ni `keystore.properties`. Y un keystore subido
+por accidente no se arregla borrándolo: queda en el historial, y hay que
+generar otro y volver a registrar la huella en Azure.
+
+Cuatro decisiones en estas cuatro líneas:
+
+- **La ausencia NO rompe el build**, a diferencia de `API_HOST`. Un clon del
+  repo sin keystore tiene que poder compilar debug; lo que no puede es
+  producir un release silenciosamente inservible (ver abajo).
+- **`signingConfigs` crea la configuración solo si hay con qué**, y el
+  buildType la toma con `findByName("release")`, que devuelve `null` cuando no
+  existe. `getByName` lanzaría y volveríamos a romper el build de debug.
+- **`keyPassword` es la misma que `storePassword`** a propósito: el keystore
+  es **PKCS12** (el formato por defecto desde JDK 9) y PKCS12 **no admite**
+  contraseñas distintas para el almacén y para la clave.
+- **`assembleRelease` falla si no se puede firmar.** Antes terminaba con éxito
+  y dejaba un `app-release-unsigned.apk` que no se puede instalar: un fallo en
+  silencio, justo lo que este proyecto evita en todas partes.
+
+```kotlin
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    val puedeFirmar = sePuedeFirmar     // leido al CONFIGURAR
+    doFirst {
+        if (!puedeFirmar) error("...")
+    }
+}
+```
+
+> **Trampa de la caché de configuración**, y cuesta un rato entenderla. La
+> primera versión leía `sePuedeFirmar` **dentro** del `doFirst`, y Gradle 9
+> falló con *"cannot serialize Gradle script object references"*. El motivo:
+> una lambda del script que referencia una propiedad del script captura **el
+> objeto del script entero**, que la caché de configuración no sabe serializar.
+> Al copiarlo a un `val` local dentro del `configureEach`, la lambda captura
+> solo un `Boolean` y el problema desaparece. El síntoma es confuso porque el
+> build muestra **dos** fallos: el mensaje propio y el de la caché.
+
+> **Trampa de `.properties`, que ya mordió dos veces este mismo día.** Un
+> archivo `.properties` trata la barra invertida como **carácter de escape**,
+> así que `KEYSTORE_FILE=D:\Servidores\Agromarket\agromarket-release.jks` se
+> lee como `D:ServidoresAgromarketagromarket-release.jks` — y `\a` se convierte
+> además en un carácter de campana (0x07) invisible. Hay que escribir la ruta
+> **con barras normales** (`D:/Servidores/...`, que Java entiende en Windows) o
+> escapar cada una, como hace Android Studio con `sdk.dir=D\:\\Android\\Sdk`.
+> Mismo origen que el `.\scripts\backend.ps1` que apareció roto en PRUEBAS.md.
+
+Las tres propiedades que hay que añadir a `local.properties`:
+
+```properties
+KEYSTORE_FILE=D:/Servidores/Agromarket/agromarket-release.jks
+KEYSTORE_PASSWORD=...
+KEYSTORE_ALIAS=agromarket     # opcional, es el valor por defecto
+```
+
 ### 4.2 `NetworkModule` — `di/NetworkModule.kt`
 
 Módulo de Hilt en `SingletonComponent`. Provee cinco cosas:

@@ -22,6 +22,21 @@ val wsHost: String = URI(apiHost).host
 val wsPort: String = localProps.getProperty("WS_PORT") ?: "8080"
 val wsKey: String = localProps.getProperty("WS_KEY") ?: "agromarket-key"
 
+// Firma del APK de release. El keystore vive FUERA del repo y su contrasena en
+// local.properties, que si esta en .gitignore; en el repo no queda ninguna de
+// las dos cosas. A diferencia de API_HOST, que falla al configurar, aqui la
+// ausencia NO rompe el build: sin esto se sigue compilando debug, y lo que
+// falla es assembleRelease (ver el bloque tasks.matching del final).
+//
+// OJO con la ruta en local.properties: un .properties trata la barra invertida
+// como ESCAPE, asi que "D:\Servidores\..." se lee como "D:Servidores..." y
+// "\a" hasta se convierte en un caracter de campana. Hay que escribirla con
+// barras normales, o escapar cada una como hace sdk.dir (D\:\\Android\\Sdk).
+val keystoreArchivo = localProps.getProperty("KEYSTORE_FILE")?.let { file(it) }
+val keystoreClave: String? = localProps.getProperty("KEYSTORE_PASSWORD")
+val keystoreAlias: String = localProps.getProperty("KEYSTORE_ALIAS") ?: "agromarket"
+val sePuedeFirmar = keystoreArchivo?.exists() == true && !keystoreClave.isNullOrBlank()
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -50,6 +65,21 @@ android {
         buildConfigField("String", "WS_KEY", "\"$wsKey\"")
     }
 
+    signingConfigs {
+        // Se crea solo si hay con que, para que un clon del repo sin keystore
+        // siga compilando debug en vez de fallar al configurar el proyecto.
+        if (sePuedeFirmar) {
+            create("release") {
+                storeFile = keystoreArchivo
+                storePassword = keystoreClave
+                keyAlias = keystoreAlias
+                // El keystore es PKCS12, que NO admite una contrasena distinta
+                // para la clave: es la misma del almacen a proposito.
+                keyPassword = keystoreClave
+            }
+        }
+    }
+
     buildTypes {
         // El hash de firma del APK forma parte del redirect_uri de MSAL, y
         // debug y release se firman con claves distintas, asi que cada
@@ -63,6 +93,10 @@ android {
         }
         release {
             manifestPlaceholders["msalPath"] = "/lGIhdAgB/j5Y0RvWE3N7O1lMdMo="
+
+            // findByName y no getByName: devuelve null si no se creo arriba,
+            // que es justo lo que queremos cuando no hay keystore.
+            signingConfig = signingConfigs.findByName("release")
 
             // Las reglas propias NO van aqui: viven en src/release/keepRules/,
             // que AGP lee solo. El keepRules{} de este bloque sirve para
@@ -154,4 +188,27 @@ dependencies {
 
     // Tiempo real (Reverb habla el protocolo Pusher)
     implementation(libs.pusher.java.client)
+}
+
+// Un APK de release SIN FIRMAR no se puede instalar, y hasta ahora eso pasaba
+// EN SILENCIO: assembleRelease terminaba con exito y dejaba un
+// app-release-unsigned.apk que no sirve para nada. Mejor que falle y diga por
+// que. Va en doFirst y no al configurar para no estorbar a los builds de debug.
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    // Se lee AQUI, al configurar, y no dentro del doFirst. Si el doFirst
+    // leyera sePuedeFirmar directamente capturaria el objeto del script de
+    // Gradle, que la cache de configuracion no sabe serializar ("cannot
+    // serialize Gradle script object references"). Capturando solo el
+    // booleano, la lambda no arrastra nada mas.
+    val puedeFirmar = sePuedeFirmar
+    doFirst {
+        if (!puedeFirmar) {
+            error(
+                "No se puede firmar el APK de release. Anade a local.properties:\n" +
+                    "  KEYSTORE_FILE=D:/Servidores/Agromarket/agromarket-release.jks  (con barras /)\n" +
+                    "  KEYSTORE_PASSWORD=...\n" +
+                    "Opcional: KEYSTORE_ALIAS (por defecto 'agromarket')."
+            )
+        }
+    }
 }

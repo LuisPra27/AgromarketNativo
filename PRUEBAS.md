@@ -321,11 +321,22 @@ manifest fusionado lleva el `android:path` que le corresponde.
 
 ### 2.3 Firmar, instalar y repetir lo esencial
 
-**Esto es lo que falta.** Hoy `assembleRelease` produce
-`app-release-unsigned.apk`: no hay `signingConfig`, así que el APK no se
-puede instalar. Hace falta declararlo en `app/build.gradle.kts` leyendo la
-contraseña de `local.properties`, que ya se lee ahí para `API_HOST` y **sí**
-está en `.gitignore`. Con eso:
+El `signingConfig` ya está en `app/build.gradle.kts` (8/11/2026, ver
+ARQUITECTURA.md §4.1b). Lee el keystore y la contraseña de
+`local.properties`, y **`assembleRelease` ahora falla con un mensaje claro si
+falta alguno** en vez de dejar un APK sin firmar que no se puede instalar.
+
+Lo único que hay que tener en `local.properties`:
+
+```properties
+KEYSTORE_FILE=D:/Servidores/Agromarket/agromarket-release.jks
+KEYSTORE_PASSWORD=...
+```
+
+**Con barras normales**, no invertidas: un `.properties` trata la barra
+invertida como carácter de escape y la ruta se corrompe en silencio.
+
+Con eso:
 
 ```bash
 .\gradlew :app:assembleRelease
