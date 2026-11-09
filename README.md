@@ -43,6 +43,8 @@ de `app/build.gradle.kts`.
 
 - `CLAUDE.md` — contexto, convenciones, decisiones y estado del avance.
 - `GUIA.md` — los pasos de la migración por áreas, con las trampas de cada uno.
+- `GUION-DEFENSA.md` — las 16 preguntas probables de la defensa, con la respuesta corta y
+  el dato que la respalda.
 - `PROBLEMAS.md` — los 26 defectos encontrados y resueltos, con su causa, por que no se
   detectaron antes y como se verifico el arreglo. Escrito para presentarse.
 - `PRUEBAS.md` — las pruebas: fases 0 (backend) y 1 (celular físico, 13/13) hechas el 8/11/2026 y escritas en pasado para repetirlas; queda la fase 2, el APK firmado
