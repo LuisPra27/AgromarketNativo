@@ -15,7 +15,7 @@ quedó arreglado.
 
 ## Resumen
 
-**26 problemas corregidos.** Por tipo:
+**27 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
@@ -24,18 +24,18 @@ quedó arreglado.
 | Corrección de datos | 4 | Carrera al numerar los pedidos |
 | Rendimiento | 5 | Ninguna clave foránea indexada |
 | Fiabilidad | 4 | Un Reverb caído perdía el pedido |
-| Interfaz y coherencia | 6 | Un identificador de pedido que no coincidía con el del admin |
+| Interfaz y coherencia | 7 | Un identificador de pedido que no coincidía con el del admin |
 
 **Cómo se encontraron**, que es lo que más dice de ellos:
 
 | Cómo | Cuántos |
 |---|---|
-| **Probando en un celular físico contra el backend real** | 9 |
+| **Probando en un celular físico contra el backend real** | 10 |
 | Leyendo el código para documentarlo | 8 |
 | Comparando con el cliente Expo original | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 
-Solo **4 de 26** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 27** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -393,7 +393,21 @@ correcta lleva a la billetera, donde se ve el incentivo recién acreditado.
 Cuando el administrador pagaba, el repartidor no se enteraba. **Arreglo:** un
 evento por el canal privado que ya estaba conectado.
 
-### 6.6 Dos mensajes contradictorios a la vez en el Tablero
+### 6.6 Las pantallas del cliente no tenían título
+
+**Síntoma.** Las cuatro pestañas empezaban con el contenido pegado a la barra
+de estado, sin ninguna cabecera. Parecían estar a medio hacer.
+
+**Lo que lo convierte en defecto y no en gusto:** el **modo repartidor sí
+tenía** cabecera con el título de la pestaña desde el principio. Eran dos
+mitades de la misma aplicación comportándose distinto.
+
+**Arreglo.** Una cabecera en el `Scaffold` con el nombre de la pestaña activa,
+**condicionada a estar en una pestaña**: Checkout y Seguimiento no lo son y ya
+traen la suya con flecha de volver, así que sin esa condición saldrían dos
+cabeceras apiladas.
+
+### 6.7 Dos mensajes contradictorios a la vez en el Tablero
 
 Salían "no hay viajes disponibles" y "no se pudieron cargar" simultáneamente.
 **Arreglo:** los dos textos salen de un `if/else` sobre el mismo campo, así

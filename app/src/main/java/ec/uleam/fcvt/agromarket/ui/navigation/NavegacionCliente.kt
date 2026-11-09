@@ -3,12 +3,14 @@ package ec.uleam.fcvt.agromarket.ui.navigation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -48,10 +50,11 @@ private data class Pestania(
 private val pestanias = listOf(
     Pestania(Catalogo, Catalogo::class, "Catálogo", Icons.Default.Home),
     Pestania(Carrito, Carrito::class, "Carrito", Icons.Default.ShoppingCart),
-    Pestania(MisPedidos, MisPedidos::class, "Mis pedidos", Icons.Default.List),
+    Pestania(MisPedidos, MisPedidos::class, "Mis pedidos", Icons.AutoMirrored.Filled.List),
     Pestania(Perfil, Perfil::class, "Perfil", Icons.Default.Person)
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NavegacionCliente(
     onCerrarSesion: () -> Unit,
@@ -89,14 +92,30 @@ fun NavegacionCliente(
     }
     val entrada by navController.currentBackStackEntryAsState()
     val destinoActual = entrada?.destination
+
+    // Null cuando NO estamos en una pestania, o sea en Checkout o en
+    // Seguimiento, que traen su propia cabecera con flecha de volver.
+    val pestaniaActual = pestanias.firstOrNull { pestania ->
+        destinoActual?.hierarchy?.any { it.hasRoute(pestania.clase) } == true
+    }
     val carritoViewModel: CarritoViewModel = hiltViewModel()
     val cantidadCarrito by carritoViewModel.cantidadTotal.collectAsStateWithLifecycle()
 
     Scaffold(
+        topBar = {
+            // Solo en las pestanias. Checkout y Seguimiento ya tienen la
+            // suya, asi que anadir otra encima daria dos cabeceras apiladas.
+            // El modo repartidor ya tenia titulo por pestania y el del
+            // cliente no: las cuatro pantallas empezaban sin nada arriba y
+            // parecian a medio hacer.
+            pestaniaActual?.let { pestania ->
+                CenterAlignedTopAppBar(title = { Text(pestania.etiqueta) })
+            }
+        },
         bottomBar = {
             NavigationBar {
                 pestanias.forEach { pestania ->
-                    val seleccionada = destinoActual?.hierarchy?.any { it.hasRoute(pestania.clase) } == true
+                    val seleccionada = pestania == pestaniaActual
 
                     NavigationBarItem(
                         selected = seleccionada,

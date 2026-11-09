@@ -791,6 +791,30 @@ el buscador se vaciaría al cambiar de pestaña.
 > dejando algo a cualquier `navigate` que lo restaure, aunque estén en archivos
 > distintos y escritos con meses de diferencia.
 
+**La cabecera por pestaña** (9/11/2026). El `Scaffold` pone un
+`CenterAlignedTopAppBar` con el nombre de la pestaña activa, **pero solo si
+estamos en una pestaña**:
+
+```kotlin
+val pestaniaActual = pestanias.firstOrNull { pestania ->
+    destinoActual?.hierarchy?.any { it.hasRoute(pestania.clase) } == true
+}
+// topBar = { pestaniaActual?.let { CenterAlignedTopAppBar(...) } }
+```
+
+Ese `null` es lo importante: en **Checkout** y en **Seguimiento** no hay
+pestaña activa, y esas dos pantallas **ya traen su propia cabecera** con
+flecha de volver. Sin la condición saldrían dos apiladas.
+
+Antes no había ninguna, y las cuatro pantallas empezaban con el contenido
+pegado a la barra de estado, con pinta de estar a medio hacer. El modo
+repartidor **sí** tenía título por pestaña desde el principio, así que además
+era una incoherencia entre los dos modos.
+
+De paso,  sustituye al cálculo que la barra inferior hacía por
+su cuenta para saber qué pestaña resaltar: era la misma expresión escrita dos
+veces.
+
 **El badge del carrito** se obtiene con un `CarritoViewModel` creado a nivel de
 la navegación (no de la pantalla), porque el número tiene que verse desde
 cualquier pestaña:
