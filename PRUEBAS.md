@@ -394,6 +394,81 @@ sin ejecutarlo.
 
 ---
 
+## Fase 3 — La demostracion al tutor
+
+El backend corre en el laptop, no en internet, asi que el telefono tiene que
+poder verlo. Y hay dos cosas distintas que aqui se llaman "internet":
+
+| Que hace falta | Para que | Se puede evitar |
+|---|---|---|
+| Internet de verdad | Login de Microsoft y entrega de FCM | El login si, ver abajo. FCM no |
+| Red local telefono <-> laptop | Catalogo, pedidos, QR, Reverb | No |
+
+### 3.1 El montaje: hotspot DEL TELEFONO
+
+**El laptop se conecta al movil, no al reves.** Asi:
+
+- El telefono tiene internet por datos moviles -> MSAL y FCM funcionan.
+- El laptop tiene internet **a traves del telefono** -> el backend puede llamar
+  a FCM para mandar las notificaciones.
+- Los dos estan en la misma red -> el telefono alcanza el backend.
+
+Y, sobre todo, **no se depende del WiFi del sitio**, que es lo que arruina
+estas demostraciones: muchas redes institucionales tienen aislamiento de
+clientes (AP isolation) y el telefono no ve al laptop aunque los dos esten
+conectados. Tampoco hay portal cautivo que estorbe.
+
+Pasos:
+
+1. Activar el **hotspot** en el telefono y conectar el laptop a el.
+2. **Windows preguntara si la red es publica o privada: elegir PRIVADA.** Si
+   se queda en publica, el firewall bloquea los puertos 8000 y 8080 y el
+   telefono no vera nada, aunque todo lo demas este bien. Es el fallo mas
+   probable de todo este montaje.
+3. `ipconfig` en el laptop y apuntar la **IPv4 del adaptador WiFi**, que ahora
+   es la del hotspot (suele ser `192.168.x.x`).
+4. Poner esa IP en `API_HOST` de `local.properties`.
+5. Levantar el backend: `.\scripts\docker.ps1 up`, `.\scripts\backend.ps1 start`
+   y `.\scripts\backend.ps1 reverb`. Los dos escuchan en `0.0.0.0`, asi que son
+   alcanzables desde la red.
+6. Reconstruir e instalar el APK:
+   `.\gradlew :app:assembleRelease` y
+   `adb install -r app/build/outputs/apk/release/app-release.apk`.
+   El `-r` **si** vale aqui, porque release sobre release comparte firma; lo
+   que exige desinstalar es pasar de debug a release o al reves.
+7. **Comprobar desde el navegador DEL TELEFONO**: `http://ESA_IP:8000/api/facultades`.
+   Si no carga, es la red o el firewall, no la app. Comprobarlo antes ahorra
+   media hora de buscar en el sitio equivocado.
+
+### 3.2 Si no hay datos moviles
+
+El **login de Microsoft solo necesita internet la primera vez**. La sesion se
+guarda en DataStore y no caduca sola, asi que:
+
+> Inicia sesion en casa, con internet, y **no cierres sesion**. En la
+> demostracion la app arranca directamente en `Activa` y no vuelve a hablar
+> con Microsoft.
+
+Lo que **no** tiene sustituto es FCM: sin internet en el telefono no llega
+ninguna notificacion. Si eso pasa, la parte de push se enseña explicando que
+el aviso existe y mostrando el `storage/logs/laravel.log` del backend, donde
+`FcmPushService` deja constancia del envio. Todo lo demas —pedido, aprobacion,
+QR, escaneo, incentivo, tiempo real— funciona sin internet, porque Reverb es
+local.
+
+### 3.3 Ensayo general
+
+**Hacer el montaje entero en casa el dia antes**, con el hotspot, no con el
+WiFi de casa: es una red distinta, con otra IP y otro perfil de firewall. Un
+montaje que funciona en el WiFi de casa **no demuestra** que funcione con el
+hotspot.
+
+Apuntar la IP que da el hotspot. Suele repetirse para el mismo laptop, pero si
+cambia hay que volver al paso 4, asi que conviene llevar el laptop con todo
+listo para reconstruir en cinco minutos.
+
+---
+
 ## Lo único que queda
 
 La **fase 2**, y dentro de ella lo que de verdad importa es que **R8 no se ha
