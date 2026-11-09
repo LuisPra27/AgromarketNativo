@@ -1,5 +1,6 @@
 package ec.uleam.fcvt.agromarket.ui.courier
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +12,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -25,17 +28,21 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.util.aDinero
 import ec.uleam.fcvt.agromarket.util.formatearFecha
-import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -44,6 +51,13 @@ fun BilleteraScreen(viewModel: BilleteraViewModel = hiltViewModel()) {
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val balance by viewModel.balance.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // rememberSaveable y no remember: al girar el telefono o al volver a la
+    // pestania, lo que el usuario abrio sigue abierto. Los pendientes empiezan
+    // desplegados porque son los que explican el balance de arriba; los ya
+    // cobrados son historial y estorban.
+    var pendientesAbierto by rememberSaveable { mutableStateOf(true) }
+    var cobradosAbierto by rememberSaveable { mutableStateOf(false) }
 
     // Sin bucle a propósito. El balance solo cambia cuando ESTE repartidor
     // completa una entrega, y al volver del escáner esta pantalla se vuelve a
@@ -111,6 +125,42 @@ fun BilleteraScreen(viewModel: BilleteraViewModel = hiltViewModel()) {
                 }
 
                 item {
+                    CabeceraDesplegable(
+                        titulo = "Viajes realizados",
+                        detalle = if (estado.viajesPendientes.isEmpty()) {
+                            "Sin viajes pendientes de cobro"
+                        } else {
+                            "${estado.viajesPendientes.size} sin cobrar"
+                        },
+                        abierto = pendientesAbierto,
+                        onClick = { pendientesAbierto = !pendientesAbierto }
+                    )
+                }
+
+                items(
+                    items = if (pendientesAbierto) estado.viajesPendientes else emptyList(),
+                    key = { "pendiente-${it.id}" }
+                ) { viaje -> FilaViaje(viaje, cobrado = false) }
+
+                item {
+                    CabeceraDesplegable(
+                        titulo = "Viajes cobrados",
+                        detalle = if (estado.viajesCobrados.isEmpty()) {
+                            "Todavia no te han pagado ninguno"
+                        } else {
+                            "${estado.viajesCobrados.size} ya pagados"
+                        },
+                        abierto = cobradosAbierto,
+                        onClick = { cobradosAbierto = !cobradosAbierto }
+                    )
+                }
+
+                items(
+                    items = if (cobradosAbierto) estado.viajesCobrados else emptyList(),
+                    key = { "cobrado-${it.id}" }
+                ) { viaje -> FilaViaje(viaje, cobrado = true) }
+
+                item {
                     Text(
                         text = "Historial de pagos",
                         style = MaterialTheme.typography.titleSmall,
@@ -159,6 +209,91 @@ fun BilleteraScreen(viewModel: BilleteraViewModel = hiltViewModel()) {
                     }
                 }
             }
+        }
+    }
+}
+
+// Cabecera de seccion que se puede plegar. Toda la fila es pulsable, no solo
+// la flecha: un objetivo de 24 dp es incomodo con el pulgar.
+@Composable
+private fun CabeceraDesplegable(
+    titulo: String,
+    detalle: String,
+    abierto: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = titulo,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = detalle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.KeyboardArrowDown,
+            contentDescription = if (abierto) "Contraer" else "Desplegar",
+            // Una sola flecha girada en vez de dos iconos distintos: asi no
+            // hay que importar KeyboardArrowUp solo para esto.
+            modifier = Modifier.rotate(if (abierto) 180f else 0f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun FilaViaje(viaje: PedidoDto, cobrado: Boolean) {
+    Card(shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = viaje.cliente?.nombreCompleto ?: "Cliente",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    // updated_at es cuando paso a entregado; created_at seria
+                    // cuando el cliente hizo el pedido, que no es la fecha del
+                    // viaje.
+                    text = formatearFecha(viaje.actualizadoEn ?: viaje.creadoEn),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                viaje.puntoEncuentro?.let { punto ->
+                    Text(
+                        text = punto,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(
+                text = if (cobrado) "Pagado" else "Por cobrar",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (cobrado) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.secondary
+                }
+            )
         }
     }
 }

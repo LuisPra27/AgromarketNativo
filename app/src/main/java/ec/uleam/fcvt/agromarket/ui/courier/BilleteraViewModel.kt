@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.LiquidacionDto
+import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.data.session.EstadoSesion
 import ec.uleam.fcvt.agromarket.data.session.SessionRepository
 import ec.uleam.fcvt.agromarket.util.mensajeApi
@@ -22,6 +23,11 @@ import javax.inject.Inject
 
 data class BilleteraUiState(
     val liquidaciones: List<LiquidacionDto> = emptyList(),
+    // Los viajes entregados, ya partidos en dos por quien los pide. La
+    // division se hace aqui y no en la pantalla para que la UI no tenga que
+    // saber que significa un liquidacion_id nulo.
+    val viajesPendientes: List<PedidoDto> = emptyList(),
+    val viajesCobrados: List<PedidoDto> = emptyList(),
     val cargandoInicial: Boolean = true,
     val refrescando: Boolean = false,
     val error: String? = null
@@ -51,8 +57,32 @@ class BilleteraViewModel @Inject constructor(
 
     fun cargar() {
         viewModelScope.launch {
-            // Dos llamadas independientes: si una falla, la otra sigue sirviendo.
+            // Tres fuentes independientes: si una falla, las otras siguen
+            // sirviendo. El balance (sesion) es lo que mas importa, asi que va
+            // primero y por su cuenta.
             sessionRepository.refrescarUsuario()
+
+            try {
+                val viajes = repartidorApi.misViajes()
+                _estado.update {
+                    it.copy(
+                        // liquidacion_id nulo = entregado pero aun sin cobrar.
+                        viajesPendientes = viajes.filter { viaje -> viaje.liquidacionId == null },
+                        viajesCobrados = viajes.filter { viaje -> viaje.liquidacionId != null },
+                        cargandoInicial = false,
+                        refrescando = false,
+                        error = null
+                    )
+                }
+            } catch (e: Exception) {
+                _estado.update {
+                    it.copy(
+                        cargandoInicial = false,
+                        refrescando = false,
+                        error = e.mensajeApi(json, "No se pudieron cargar tus viajes.")
+                    )
+                }
+            }
 
             try {
                 val liquidaciones = repartidorApi.misLiquidaciones()
@@ -60,8 +90,7 @@ class BilleteraViewModel @Inject constructor(
                     it.copy(
                         liquidaciones = liquidaciones,
                         cargandoInicial = false,
-                        refrescando = false,
-                        error = null
+                        refrescando = false
                     )
                 }
             } catch (e: Exception) {

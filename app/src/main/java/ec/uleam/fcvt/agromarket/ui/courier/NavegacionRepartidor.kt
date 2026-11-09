@@ -166,7 +166,17 @@ fun NavegacionRepartidor(
                     }
                 )
             }
-            composable<EscanerQr> { EscanerQrScreen() }
+            composable<EscanerQr> {
+                EscanerQrScreen(
+                    onIrABilletera = {
+                        navController.navigate(Billetera) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                )
+            }
             composable<Billetera> { BilleteraScreen() }
         }
     }

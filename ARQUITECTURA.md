@@ -1269,25 +1269,90 @@ IOException ──▶ EscaneosPendientesRepository.agregar()   (DataStore propio
 
 ### 13.4 `BilleteraScreen` + ViewModel
 
-**El balance se deriva de la sesión**, igual que en Perfil, así que los dos
-nunca muestran números distintos.
+Tres bloques, y cada uno viene de una fuente distinta a propósito:
 
-Las dos cargas están **separadas a propósito**:
+| Bloque | De dónde sale |
+|---|---|
+| **Balance acumulado** | De la **sesión**, no de una llamada propia: la misma fuente que lee el Perfil, así que nunca muestran números distintos |
+| **Viajes realizados / Viajes cobrados** | `GET repartidor/mis-viajes` |
+| **Historial de pagos** | `GET repartidor/mis-viajes
+repartidor/mis-liquidaciones` |
+
+Las tres cargas van en el mismo `cargar()` pero **con su propio `try`**: si una
+falla, las otras siguen sirviendo. Un repartidor sin pagos todavía no puede
+quedarse sin ver sus viajes.
+
+**Sin bucle de refresco.** El balance solo cambia cuando *este* repartidor
+completa una entrega, y al volver del escáner la pantalla se recompone y
+recarga. El Expo pedía `GET auth/me` cada 15 s para leer un campo que no se
+mueve.
+
+#### Las dos listas de viajes (9/11/2026)
+
+`liquidacion_id` es lo que las separa, y **el reparto se hace en el
+ViewModel**, no en la pantalla:
 
 ```kotlin
-sessionRepository.refrescarUsuario()        // el balance
-try { repartidorApi.misLiquidaciones() }    // el historial
+viajesPendientes = viajes.filter { it.liquidacionId == null },
+viajesCobrados   = viajes.filter { it.liquidacionId != null },
 ```
 
-Si una falla, la otra sigue sirviendo.
+Así la UI no tiene que saber qué significa un `liquidacion_id` nulo; solo
+pinta dos listas.
 
-**Sin polling, a propósito** (cambiado el 7/11/2026). Antes preguntaba cada
-15 s, y preguntar el balance significa pedir el **usuario entero**
-(`GET auth/me`). El balance solo se mueve cuando **este** repartidor completa
-una entrega, y al volver del escáner la pantalla se recompone y carga de nuevo.
-Era red en bucle para leer un campo que no cambia solo.
+Las dos cabeceras se pliegan, con el estado en `rememberSaveable` para que
+sobreviva a un giro de pantalla o a un cambio de pestaña. **Los pendientes
+empiezan desplegados** porque son los que explican el balance de arriba; los
+cobrados son historial y, con el tiempo, estorban.
 
----
+> **Por qué no se llaman "viajes cancelados"**, que es como se pidieron: en
+> Ecuador *cancelar* significa pagar, pero **dentro de esta app `cancelado` ya
+> es un estado de pedido** (`EstadoPedido.CANCELADO`, un pedido anulado, en
+> rojo en Mis Pedidos). La misma palabra con dos sentidos opuestos en la misma
+> interfaz es una trampa, así que se dice **"cobrados"**.
+
+#### El modelo de datos que lo hace posible
+
+Hasta el 9/11/2026 **no se podía saber qué viajes cubría un pago**.
+`liquidaciones` guardaba a quién, cuánto y cuándo; el balance se acumulaba al
+entregar y se reseteaba a cero al liquidar, sin dejar correspondencia.
+
+Se añadió `pedidos.liquidacion_id` (nullable), que el administrador sella al
+pulsar **Pagar balance** en Filament:
+
+```php
+DB::transaction(function () {
+    $liquidacion = Liquidacion::create([...]);
+
+    Pedido::where('repartidor_id', $record->id)
+        ->where('estado', 'entregado')
+        ->whereNull('liquidacion_id')
+        ->update(['liquidacion_id' => $liquidacion->id]);
+
+    $record->update(['balance' => 0]);
+});
+```
+
+- **En una transacción**: no puede quedar una liquidación cobrada sin viajes,
+  ni un balance en cero sin liquidación.
+- **`nullOnDelete`**: si se borra una liquidación, los pedidos **no** se
+  borran; vuelven a quedar pendientes de cobro, que es el estado honesto.
+- La alternativa era **deducirlo por fechas** (entregado antes del último pago
+  = cobrado), que funciona porque cada pago salda el balance entero. Se
+  descartó: se apoya en `updated_at`, que se mueve si un admin edita el pedido
+  después, y entonces un viaje ya cobrado reaparecería como pendiente.
+
+#### El diálogo del escáner
+
+El mismo botón servía para los tres desenlaces y decía siempre **"Escanear
+otro"**. Tras una entrega correcta eso no significa nada: el repartidor acaba
+de terminar su viaje y no tiene otro QR delante. Ahora depende del resultado:
+
+| Resultado | Botón |
+|---|---|
+| Entregado | **Ir a mi billetera** — donde se ve el incentivo recién acreditado |
+| Guardado sin red | **Entendido** |
+| Error | **Escanear otro** — el único caso en que hay algo que repetir |
 
 ## 14. Notificaciones push (FCM)
 
@@ -2375,7 +2440,9 @@ que no tenerla.
 | Los `@Query` muertos de `CatalogoApi` | 7/11/2026 |
 | El envoltorio `{usuario}`: los tres endpoints devuelven el usuario pelado | 7/11/2026 |
 | `expo_push_token` -> `fcm_token` (migración que solo renombra) | 7/11/2026 |
-| `GET productos/{producto}` y `GET repartidor/mis-viajes` (rutas muertas) | 7/11/2026 |
+| `GET productos/{producto}` (ruta muerta) | 7/11/2026 |
+| El historial de viajes en la Billetera, con `GET repartidor/mis-viajes` recuperado de git y `pedidos.liquidacion_id` (§13.4) | 9/11/2026 |
+| El dialogo del escaner diciendo "Escanear otro" tras una entrega correcta (§13.4) | 9/11/2026 |
 | El canal `repartidores` público -> `PrivateChannel` | 7/11/2026 |
 | `kotlinx-serialization-json` a la estable `1.12.0` | 7/11/2026 |
 | R8 activado en release (a nivel de build; ver §21.2) | 7/11/2026 |
@@ -2509,7 +2576,7 @@ las tres son opcionales: nada de lo documentado las exige.
 |---|---|---|
 | **Prefijo en el QR** (`AGROMKT:13:<hash>` en vez de `13:<hash>`) | 2 líneas, solo Android | A favor: un código ajeno con forma `12:34` dejaría de llegar al servidor. En contra: hay pedidos ya emitidos con el formato viejo, así que el escáner tendría que aceptar los dos. **No usar algo con forma de URI** (`agromarket://`) mientras no haya deep links registrados |
 | **Mostrar el QR sin internet** | Caché en `SeguimientoPedidoViewModel` | A favor: el QR es un dato que ya no cambia, y el cliente puede no tener datos en el punto de entrega. Hoy sin red la pantalla no lo puede dibujar. Es robustez de una regla ya documentada, no función nueva |
-| **Historial de viajes en la Billetera** | Pantalla nueva + recuperar `GET repartidor/mis-viajes` de git | Es **alcance nuevo**: la pantalla nunca existió. El endpoint se borró el 7/11 por "código muerto", y eso fue un error de lectura mío: *nadie lo llamaba* significaba "la pantalla nunca se hizo", no "no hace falta" |
+| ~~**Historial de viajes en la Billetera**~~ | — | **Hecho el 9/11/2026** (§13.4). El endpoint se recupero de git: borrarlo el 7/11 por "codigo muerto" fue un error de lectura, porque *nadie lo llamaba* significaba "la pantalla nunca se hizo", no "no hace falta" |
 
 Hay además cuatro cosas menores anotadas y **no arregladas**, todas de bajo
 impacto:

@@ -54,7 +54,10 @@ import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
 
 @Composable
-fun EscanerQrScreen(viewModel: EscanerQrViewModel = hiltViewModel()) {
+fun EscanerQrScreen(
+    onIrABilletera: () -> Unit,
+    viewModel: EscanerQrViewModel = hiltViewModel()
+) {
 
     val estado by viewModel.estado.collectAsStateWithLifecycle()
     val contexto = LocalContext.current
@@ -185,12 +188,31 @@ fun EscanerQrScreen(viewModel: EscanerQrViewModel = hiltViewModel()) {
             is ResultadoEscaneo.Error -> "No se pudo confirmar" to resultado.mensaje
         }
 
+        // El boton depende del desenlace. Antes los tres decian "Escanear
+        // otro", y tras una entrega correcta eso no significaba nada: el
+        // repartidor acaba de terminar su viaje y no tiene otro QR que leer.
+        // Ahora la entrega lleva a la billetera, que es donde se ve el
+        // incentivo recien acreditado; "escanear otro" solo se ofrece cuando
+        // el escaneo fallo, que es el unico caso en que hay algo que repetir.
         AlertDialog(
             onDismissRequest = viewModel::listoParaOtro,
             title = { Text(titulo) },
             text = { Text(texto) },
             confirmButton = {
-                TextButton(onClick = viewModel::listoParaOtro) { Text("Escanear otro") }
+                when (resultado) {
+                    is ResultadoEscaneo.Entregado -> TextButton(
+                        onClick = {
+                            viewModel.listoParaOtro()
+                            onIrABilletera()
+                        }
+                    ) { Text("Ir a mi billetera") }
+
+                    ResultadoEscaneo.GuardadoSinRed ->
+                        TextButton(onClick = viewModel::listoParaOtro) { Text("Entendido") }
+
+                    is ResultadoEscaneo.Error ->
+                        TextButton(onClick = viewModel::listoParaOtro) { Text("Escanear otro") }
+                }
             }
         )
     }

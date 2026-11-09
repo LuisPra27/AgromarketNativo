@@ -28,6 +28,11 @@ interface RepartidorApi {
     @GET("repartidor/viaje-actual")
     suspend fun viajeActual(): Response<PedidoDto>
 
+    // Solo los viajes ENTREGADOS. Cada uno trae liquidacion_id, que dice si
+    // ya se cobro: null = pendiente de cobro.
+    @GET("repartidor/mis-viajes")
+    suspend fun misViajes(): List<PedidoDto>
+
     @GET("repartidor/mis-liquidaciones")
     suspend fun misLiquidaciones(): List<LiquidacionDto>
 

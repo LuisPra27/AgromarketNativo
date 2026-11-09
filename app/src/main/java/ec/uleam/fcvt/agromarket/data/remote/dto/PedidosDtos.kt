@@ -21,6 +21,10 @@ data class PedidoDto(
     val id: Int,
     @SerialName("numero_orden_cliente") val numeroOrden: Int? = null,
     @SerialName("repartidor_id") val repartidorId: Int? = null,
+    // El pago que cubrio este viaje, null mientras el repartidor no haya
+    // cobrado por el. Lo sella el administrador al liquidar el balance, y es
+    // lo que permite partir el historial de la billetera en dos listas.
+    @SerialName("liquidacion_id") val liquidacionId: Int? = null,
     @Serializable(with = FlexibleBigDecimalSerializer::class)
     val total: BigDecimal,
     @SerialName("metodo_entrega") val metodoEntrega: MetodoEntrega = MetodoEntrega.DESCONOCIDO,
@@ -34,6 +38,7 @@ data class PedidoDto(
     @SerialName("pin_y") val pinY: BigDecimal? = null,
     @SerialName("motivo_cancelacion") val motivoCancelacion: String? = null,
     @SerialName("created_at") val creadoEn: String? = null,
+    @SerialName("updated_at") val actualizadoEn: String? = null,
     val detalles: List<DetallePedidoDto> = emptyList(),
     val cliente: UsuarioDto? = null,
     val repartidor: UsuarioDto? = null

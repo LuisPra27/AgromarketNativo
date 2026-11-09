@@ -204,6 +204,32 @@ class PedidoController extends Controller
     // response()->json(null), que parece lo correcto pero NO lo es:
     // Illuminate\Http\JsonResponse hace setData($data ?? new ArrayObject()),
     // asi que un null se convierte en "{}". El cliente Android declara
+    /**
+     * El historial de viajes del repartidor, para su billetera.
+     *
+     * Solo los ENTREGADOS: un viaje en curso ya lo muestra viaje-actual, y
+     * mezclarlos haria que el historial cambiase bajo los pies del usuario.
+     *
+     * Trae `liquidacion` para que el cliente pueda separarlos en dos listas:
+     * los que todavia no se han cobrado (liquidacion_id null) y los que ya
+     * pago el administrador. Sin ese dato el reparto habria que adivinarlo
+     * comparando fechas, y `updated_at` se mueve si alguien edita el pedido.
+     *
+     * Se carga `detalles.producto` pero no se pagina: un repartidor
+     * universitario hace decenas de viajes, no miles. Si algun dia crece, este
+     * es el sitio donde meter la paginacion.
+     */
+    public function misViajes(Request $request): JsonResponse
+    {
+        $pedidos = Pedido::with(['cliente', 'detalles.producto', 'liquidacion'])
+            ->where('repartidor_id', $request->user()->id)
+            ->where('estado', 'entregado')
+            ->orderBy('updated_at', 'desc')
+            ->get();
+
+        return response()->json($pedidos);
+    }
+
     // viajeActual(): PedidoDto? y al intentar construir un PedidoDto desde un
     // objeto vacio lanzaba excepcion; como disponibles() se pide DESPUES en el
     // mismo try, el Tablero entero se quedaba en "No se pudieron cargar los

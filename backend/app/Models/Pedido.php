@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'cliente_id',
     'repartidor_id',
+    'liquidacion_id',
     'total',
     'metodo_entrega',
     'metodo_pago',
@@ -52,5 +53,12 @@ class Pedido extends Model
     public function detalles(): HasMany
     {
         return $this->hasMany(DetallePedido::class);
+    }
+
+    // El pago que cubrio este viaje, o null si el repartidor todavia no ha
+    // cobrado por el. Se sella al liquidar el balance desde Filament.
+    public function liquidacion(): BelongsTo
+    {
+        return $this->belongsTo(Liquidacion::class);
     }
 }

@@ -79,17 +79,36 @@ class LiquidacionResource extends Resource
                 ->action(function (Usuario $record, array $data) {
                     $montoLiquidado = $record->balance;
 
-                    \App\Models\Liquidacion::create([
-                        'usuario_id'    => $record->id,
-                        'monto_pagado'  => $montoLiquidado,
-                        'observaciones' => $data['observaciones'] ?? null,
-                    ]);
+                    // En una transaccion: si falla el sellado de los pedidos,
+                    // no puede quedar una liquidacion cobrada sin viajes, ni
+                    // un balance en cero sin liquidacion.
+                    $viajesPagados = \Illuminate\Support\Facades\DB::transaction(
+                        function () use ($record, $montoLiquidado, $data) {
+                            $liquidacion = \App\Models\Liquidacion::create([
+                                'usuario_id'    => $record->id,
+                                'monto_pagado'  => $montoLiquidado,
+                                'observaciones' => $data['observaciones'] ?? null,
+                            ]);
 
-                    $record->update(['balance' => 0]);
+                            // Sella los viajes que este pago cubre: los
+                            // entregados por este repartidor que aun no
+                            // pertenecen a ninguna liquidacion. Es lo que
+                            // permite al repartidor ver en su billetera que
+                            // viajes ya le pagaron.
+                            $sellados = \App\Models\Pedido::where('repartidor_id', $record->id)
+                                ->where('estado', 'entregado')
+                                ->whereNull('liquidacion_id')
+                                ->update(['liquidacion_id' => $liquidacion->id]);
+
+                            $record->update(['balance' => 0]);
+
+                            return $sellados;
+                        }
+                    );
 
                     Notification::make()
                         ->title('Balance liquidado')
-                        ->body("Se reseteó el balance de {$record->nombre_completo} (\${$montoLiquidado}).")
+                        ->body("Se reseteó el balance de {$record->nombre_completo} (\${$montoLiquidado}), cubriendo {$viajesPagados} viaje(s).")
                         ->success()
                         ->send();
                 }),

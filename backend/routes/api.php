@@ -67,6 +67,7 @@ Route::middleware('auth:usuario')->group(function () {
 
     // Repartidor
     Route::get('repartidor/disponibles', [PedidoController::class, 'disponibles']);
+    Route::get('repartidor/mis-viajes', [PedidoController::class, 'misViajes']);
     Route::post('repartidor/{pedido}/accept', [PedidoController::class, 'accept']);
     Route::post('repartidor/{pedido}/complete', [PedidoController::class, 'complete']);
     Route::get('repartidor/viaje-actual', [PedidoController::class, 'viajeActual']);

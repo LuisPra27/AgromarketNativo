@@ -10,3 +10,6 @@
 local.properties
 hs_err_pid*.log
 replay_pid*.log
+
+# Sesiones del compilador de Kotlin (basura de build)
+.kotlin/
