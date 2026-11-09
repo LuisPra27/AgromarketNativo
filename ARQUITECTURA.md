@@ -2136,13 +2136,61 @@ Más tres widgets de dashboard (`DashboardStats`, `PedidosDiariosChart`,
 La separación `Usuario` / `User` es la que explica por qué el guard es
 `auth:usuario`.
 
-### 17.9 Las 20 migraciones
+### 17.9 Las 22 migraciones
 
 El orden cuenta la historia del proyecto: tablas base → campos de repartidor →
 configuraciones y liquidaciones → `expo_push_token` → estado `cancelado` →
 `numero_orden_cliente` → `cedula`/`clave` nullable + `microsoft_id` (el cambio
 a login con Microsoft) → `telefono` → los dos de Payphone → el renombrado de
-`expo_push_token` a `fcm_token`, que cierra el paso por Expo.
+`expo_push_token` a `fcm_token`, que cierra el paso por Expo → `liquidacion_id`
+en pedidos (§13.4) → los índices.
+
+### 17.10 Índices
+
+Hasta el 9/11/2026 las tablas del negocio tenían **solo su clave primaria** y
+tres `unique` sueltos. **Ninguna clave foránea estaba indexada.**
+
+> En MySQL eso no pasa, porque crea el índice de la foránea automáticamente.
+> **PostgreSQL no lo hace**, y Laravel tampoco lo añade: `foreignId()` crea la
+> columna y la restricción, nada más. Es el despiste clásico al pasar de uno a
+> otro, y no da ningún síntoma hasta que hay datos.
+
+Los que hay ahora, y qué consulta sostiene cada uno:
+
+| Índice | Para qué |
+|---|---|
+| `pedidos (cliente_id, created_at)` | "Mis pedidos": filtra por cliente y ordena por fecha |
+| `pedidos (repartidor_id, estado)` | `viaje-actual` y `mis-viajes` |
+| `pedidos (estado)` | Los tres contadores de los badges del admin, en cada carga del panel |
+| `pedidos (liquidacion_id)` | Foránea: borrar una liquidación |
+| `detalle_pedido (pedido_id)` | El eager load de `detalles.producto`, en **todos** los listados |
+| `detalle_pedido (producto_id)` | Foránea: borrar o cambiar un producto |
+| `productos (categoria_id)` | Foránea, y el filtrado si alguna vez vuelve al servidor |
+| `liquidaciones (usuario_id)` | `mis-liquidaciones`, y la foránea hacia usuarios |
+
+Dos cosas que conviene entender de ellos:
+
+- **El compuesto va "primero lo que filtra, después lo que ordena".** Y no hace
+  falta declararlo `DESC`: un btree se recorre en los dos sentidos, y el plan
+  lo confirma con un `Index Scan Backward`.
+- **El de `estado` da un `Index Only Scan`** en los contadores: la cuenta se
+  resuelve sin tocar la tabla, solo con el índice.
+
+> **Con los datos de hoy el planificador los ignora, y hace bien**: recorrer
+> 15 filas es más rápido que leer un índice. Se comprobó que son los correctos
+> forzando el plan con `SET enable_seqscan = off`, y los cuatro casos eligen
+> el índice esperado. El beneficio real llega con volumen — `detalle_pedido`
+> es la que más crece, varias filas por pedido— y **ya mismo en los borrados**:
+> sin índice en la columna que apunta, comprobar una foránea al borrar un
+> usuario o un producto es un recorrido completo de la tabla hija, con más
+> bloqueos de los necesarios.
+
+**No hay índice para el buscador** (`productos.nombre`) a propósito: el
+filtrado es **local** en el cliente, que se descarga el catálogo una vez
+(§9.1), así que no existe ninguna consulta que lo use. El día que el catálogo
+crezca y la búsqueda vuelva al servidor hará falta algo más que un btree,
+porque busca por substring e ignorando tildes: ahí tocan trigramas (`pg_trgm`)
+o `tsvector`.
 
 ---
 
@@ -2558,6 +2606,7 @@ que no tenerla.
 | `admin.pedidos` publico con el nombre del cliente en el payload, y su callback de autorizacion pidiendo el modelo equivocado (§17.6) | 9/11/2026 |
 | El balance del repartidor, que solo se actualizaba arrastrando para refrescar (§17.6) | 9/11/2026 |
 | El "Pedido #N" del cliente: saltaba numeros y NO coincidia con el que ve el admin (§11.1) | 9/11/2026 |
+| Ninguna clave foranea indexada: en PostgreSQL no se crean solas (§17.10) | 9/11/2026 |
 | El canal `repartidores` público -> `PrivateChannel` | 7/11/2026 |
 | `kotlinx-serialization-json` a la estable `1.12.0` | 7/11/2026 |
 | R8 activado en release (a nivel de build; ver §21.2) | 7/11/2026 |
