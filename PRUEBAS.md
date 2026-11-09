@@ -182,8 +182,8 @@ comprobarlo.
 
 ### 1.4 Lo que salió mal, y que no se habría visto de otra forma
 
-Seis bugs, tres bloqueantes. Están arreglados y explicados en
-`ARQUITECTURA.md` §21.3, pero el que justifica esta fase entera es uno:
+Seis bugs, tres bloqueantes. Están todos en **`PROBLEMAS.md`** con su causa y
+su verificación, pero el que justifica esta fase entera es uno:
 
 > **`repartidor/viaje-actual` devolvía `{}` en vez de nada**, porque
 > `JsonResponse` convierte un `null` en objeto vacío. El cliente lo leía como

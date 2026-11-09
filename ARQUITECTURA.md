@@ -5,6 +5,7 @@ Documento de referencia para retomar el proyecto sin releerlo entero. Describe
 
 - `CLAUDE.md` → contexto, decisiones y bitácora de avance.
 - `GUIA.md` → los pasos de la migración, en orden, con sus trampas.
+- `PROBLEMAS.md` → lo que estaba mal y como se arreglo.
 - **Este archivo** → el código tal como está hoy, por capas.
 
 Última revisión: 8 de noviembre de 2026, leyendo el repo completo
@@ -2573,6 +2574,9 @@ funcionando; por eso no se toca a mitad de las pruebas de campo.
 ---
 
 ### 21.3 Lo que ya se arregló (para no volver a listarlo)
+
+> El catálogo completo de defectos, con su causa y cómo se verificó cada
+> arreglo, está en **`PROBLEMAS.md`**. Esta tabla es solo el índice.
 
 Esta sección existe porque la versión anterior de §21 describía código muerto
 que ya no existe y bugs ya corregidos, y una lista de deuda que miente es peor

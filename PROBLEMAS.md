@@ -1,0 +1,423 @@
+# Problemas encontrados y resueltos
+
+Catálogo de los defectos que se encontraron durante la migración y de cómo se
+resolvieron. Está pensado para **presentarse**: cada entrada dice qué se veía,
+por qué pasaba, por qué no se había detectado antes y cómo se comprobó que
+quedó arreglado.
+
+- `ARQUITECTURA.md` explica **cómo funciona el código hoy**.
+- `PRUEBAS.md` documenta **el plan de pruebas y su resultado**.
+- **Este archivo** documenta **lo que estaba mal**.
+
+Última revisión: 9 de noviembre de 2026.
+
+---
+
+## Resumen
+
+**26 problemas corregidos.** Por tipo:
+
+| Tipo | Cuántos | El más grave |
+|---|---|---|
+| Bloqueantes | 4 | El modo repartidor entero era inservible |
+| Seguridad | 3 | Dos canales públicos con datos personales |
+| Corrección de datos | 4 | Carrera al numerar los pedidos |
+| Rendimiento | 5 | Ninguna clave foránea indexada |
+| Fiabilidad | 4 | Un Reverb caído perdía el pedido |
+| Interfaz y coherencia | 6 | Un identificador de pedido que no coincidía con el del admin |
+
+**Cómo se encontraron**, que es lo que más dice de ellos:
+
+| Cómo | Cuántos |
+|---|---|
+| **Probando en un celular físico contra el backend real** | 9 |
+| Leyendo el código para documentarlo | 8 |
+| Comparando con el cliente Expo original | 5 |
+| Al compilar o al preparar el APK de entrega | 4 |
+
+Solo **4 de 26** los habría encontrado el compilador. Los demás exigieron
+ejecutar la aplicación o releer el código con intención de explicarlo.
+
+---
+
+## 1. Bloqueantes
+
+Funcionalidad que simplemente no existía, aunque todo compilara.
+
+### 1.1 El modo repartidor entero era inservible
+
+**Síntoma.** El Tablero mostraba siempre "Ya tienes un viaje en curso", aunque
+el repartidor no tuviera ninguno. Nunca llegaba a listar los viajes
+disponibles, así que **no se podía aceptar ni un solo pedido**.
+
+**Causa.** El backend respondía `response()->json(null)` cuando no había
+viaje. Parece correcto y no lo es:
+
+```php
+// Illuminate\Http\JsonResponse::__construct
+$this->setData($data ?? new ArrayObject());
+```
+
+Un `null` se convierte en `{}`. El cliente recibía un objeto vacío, lo
+deserializaba como un `PedidoDto` con todos los campos a cero y concluía que
+**sí** había un viaje.
+
+**Por qué no se detectó.** Hacen falta tres condiciones a la vez: un
+repartidor aprobado, sin viaje en curso, y alguien mirando el Tablero. Hasta
+la prueba en celular no se habían dado juntas.
+
+**Arreglo.** `response()->noContent()` (204) en el servidor, y en el cliente
+`Response<PedidoDto>` en lugar de `PedidoDto?`.
+
+> **Detalle que costó un intento:** con `PedidoDto?` no basta. Retrofit **no
+> sabe leer la nulabilidad de Kotlin en una función `suspend`**: ve el cuerpo
+> vacío del 204 y lanza igual, aunque el tipo admita nulos. Con `Response<T>`
+> la ausencia de cuerpo es un dato y no una excepción; el precio es que
+> tampoco lanza ante errores HTTP de verdad, así que hay que mirar
+> `isSuccessful` a mano. Está centralizado en `viajeActualONulo()`.
+
+**Verificación.** En el celular, con el APK de release: el Tablero pide
+`viaje-actual` y, al no haber viaje, pide `disponibles`. Visible en el log de
+peticiones del backend.
+
+### 1.2 El APK de entrega no podía hablar con el backend
+
+**Síntoma.** Ninguno todavía: se detectó **antes** de instalar el APK firmado.
+
+**Causa.** El permiso de tráfico http vivía en
+`app/src/debug/AndroidManifest.xml`, o sea **solo en debug**. Desde API 28
+Android bloquea el http en claro por defecto, así que el APK de release no
+podía alcanzar el backend de desarrollo.
+
+**Por qué era peligroso.** El manifest de release compila igual de bien; el
+fallo solo aparece al ejecutar. Habrían fallado los cinco casos de prueba del
+APK firmado y el sospechoso natural habría sido **R8**, que no tiene nada que
+ver. Es el tipo de error que hace perder una tarde buscando en el sitio
+equivocado.
+
+**Arreglo.** Un `network_security_config.xml` **generado en tiempo de
+compilación** a partir de `API_HOST`, que permite http **solo contra ese
+host**; todo lo demás sigue exigiendo TLS. Se genera y no se escribe a mano
+por el mismo motivo por el que `WS_HOST` se deriva de `API_HOST`: una IP
+escrita en un recurso sería una segunda copia desincronizándose.
+
+**Verificación.** El XML generado lleva el host correcto, el manifest
+fusionado de release lo referencia, y el APK firmado funcionó en el celular.
+
+### 1.3 El APK de release se mandaba con el `redirect_uri` equivocado
+
+**Causa.** El hash de firma va **dentro** del `redirect_uri` de MSAL, y debug
+y release se firman con claves distintas. Pero el `redirect_uri` estaba
+escrito a mano en `src/main`, compartido por las dos variantes.
+
+**Qué habría pasado.** El APK de release manda el URI de **debug**; Azure lo
+acepta porque está en su lista blanca; Microsoft responde a la ruta de debug;
+Android no encuentra ninguna app que la atienda, y **el login se queda colgado
+sin ningún error**.
+
+**Arreglo.** Un `msal_config.json` por variante y un `manifestPlaceholder` por
+buildType.
+
+### 1.4 El tiempo real nunca había funcionado
+
+**Causa.** Cuatro motivos independientes a la vez: `BROADCAST_CONNECTION=log`,
+ningún evento emitía en el canal de repartidores, el cliente escuchaba un
+nombre de evento que no existe (`pedido.listo` en vez de
+`pedido.listo_para_delivery`), y no había endpoint de autorización usable
+desde el móvil.
+
+**Arreglo.** Los cuatro, uno por uno. **Verificación:** en celular físico, los
+dos canales privados reciben eventos y el Tablero se recarga solo.
+
+---
+
+## 2. Seguridad
+
+### 2.1 y 2.2 Dos canales públicos con datos dentro
+
+El mismo fallo, dos veces, en canales vecinos.
+
+**Causa.** `routes/channels.php` declaraba la autorización de ambos canales,
+pero los eventos emitían con `new Channel(...)`. **En el protocolo de Pusher
+los canales públicos no se autorizan**, así que ese callback **nunca llegaba a
+ejecutarse**. Cualquiera con la clave pública de Reverb y acceso al puerto
+podía suscribirse.
+
+| Canal | Qué exponía | Cerrado |
+|---|---|---|
+| `repartidores` | id, estado, método y total de cada pedido listo | 7/11/2026 |
+| `admin.pedidos` | lo anterior **más el nombre completo del cliente** | 9/11/2026 |
+
+**Lo que enseña el segundo caso.** Se arregló el primero y se pasó por alto el
+de al lado, que además era peor porque llevaba **dato personal**. Al cerrarlo
+aparecieron dos cosas más:
+
+- **El callback pedía el modelo equivocado.** Esperaba un `Usuario` y
+  comprobaba `rol === 'administrador'`, pero el administrador entra al panel
+  como `App\Models\User` —otra tabla, otro guard— y en `usuarios` no hay
+  **ningún** administrador. No habría autorizado ni al admin real.
+- **Nadie escuchaba el canal.** No existe ninguna inicialización de Echo en el
+  backend, así que los badges del panel nunca fueron en vivo.
+
+**Arreglo.** `PrivateChannel` en los ocho eventos, los listeners de Filament a
+`echo-private:`, y el callback comprobando `instanceof User` sin tipo en el
+parámetro, porque al canal pueden llegar peticiones desde los dos endpoints de
+autorización.
+
+### 2.3 Un intento de *path traversal* devolvía 500
+
+**Síntoma.** `/archivos/..%2F..%2F.env` respondía **500** en vez de 404.
+
+**Por qué importa aunque no sea una brecha.** El archivo no se servía nunca,
+pero un 500 **delata que la petición le hizo algo** al servidor, que es
+justamente la información que busca quien prueba. Además llenaba el log.
+
+**Causa.** Ante un `..`, Flysystem no devuelve `false`: **lanza**
+`PathTraversalDetected`, y la excepción no se capturaba.
+
+**Arreglo.** Capturarla y responder el mismo 404 que cualquier archivo
+inexistente, más una segunda comprobación con `realpath` contra la raíz.
+
+---
+
+## 3. Corrección de datos
+
+### 3.1 Dos pedidos simultáneos del mismo cliente recibían el mismo número
+
+**Causa.** `numero_orden_cliente` salía de un `max()+1`, así que dos
+transacciones concurrentes leían el mismo máximo.
+
+**Detalle que no es obvio.** **PostgreSQL no admite `FOR UPDATE` junto a una
+función de agregado**, así que no se puede bloquear el `max()` directamente.
+Se bloquea la **fila del cliente** con `lockForUpdate` al entrar en la
+transacción, lo que serializa solo los pedidos de esa persona y no la tabla
+entera.
+
+**Verificación.** Con dos sesiones de `psql` en paralelo: la segunda recibe
+"canceling statement due to lock timeout".
+
+### 3.2 El QR de un pedido de retiro daba 403 siempre
+
+**Causa.** En retiro nadie acepta el viaje, así que `repartidor_id` queda
+nulo, y `complete` exige que quien escanea sea el repartidor asignado. El
+escaneo **nunca** podía funcionar.
+
+**Arreglo.** En retiro no se muestra QR, sino una tarjeta con el punto de
+retiro, y la línea de tiempo pasa de 5 a 4 pasos. Además
+`EstadoPedido.etiqueta` pasó de propiedad a **función** `etiqueta(metodo)`:
+como propiedad, olvidarse del método compilaba.
+
+### 3.3 Dos notificaciones de pedidos distintos se pisaban
+
+**Causa.** Dos mecanismos independientes, los dos mal:
+
+- **El `PendingIntent`.** Android considera que dos son el mismo si coinciden
+  requestCode, acción y datos — **los extras no cuentan**. Con un requestCode
+  fijo, `FLAG_UPDATE_CURRENT` sobrescribía los extras del aviso anterior, así
+  que tocar la notificación de un pedido abría otro.
+- **El id de la notificación.** `notify(id)` reemplaza por id, así que un
+  aviso borraba el otro de la bandeja.
+
+**Arreglo.** requestCode derivado de `tipo:pedido_id`, y `notify(tag, id)`,
+que usa **las dos cosas** como clave.
+
+### 3.4 Se podían crear pedidos de delivery sin punto en el mapa
+
+**Por qué importa.** Un pedido sin pin deja al repartidor **sin sitio al que
+ir**: la pantalla de viaje dibuja el mapa a partir de `pin_x`/`pin_y`, y el
+texto libre no basta, porque "afuera del bloque de Ingeniería" tiene cuatro
+lados.
+
+**Arreglo.** Obligatorio en el cliente y en el servidor
+(`required_if:metodo_entrega,delivery`), con el aviso en rojo mientras falte:
+el botón está desactivado por esa causa y un botón apagado sin explicación es
+un callejón sin salida.
+
+---
+
+## 4. Rendimiento
+
+### 4.1 Ninguna clave foránea estaba indexada
+
+**Causa.** Las tablas del negocio tenían solo su clave primaria y tres
+`unique`. **En MySQL el índice de una foránea se crea solo; en PostgreSQL no**,
+y Laravel tampoco lo añade: `foreignId()` crea la columna y la restricción,
+nada más. Es el despiste clásico al migrar de uno a otro, y **no da ningún
+síntoma hasta que hay datos**.
+
+**Arreglo.** Ocho índices, cada uno atado a una consulta concreta.
+
+**Verificación.** Con los datos actuales el planificador los ignora —y hace
+bien, recorrer 15 filas es más rápido—, así que se comprobó forzando el plan
+con `SET enable_seqscan = off`: los cuatro casos eligen el índice esperado,
+y el de `estado` da además un `Index Only Scan`.
+
+> El beneficio no es solo futuro. **Ya mismo**, sin índice en la columna que
+> apunta, comprobar una foránea al borrar un usuario o un producto recorre la
+> tabla hija entera y toma más bloqueos de los necesarios.
+
+### 4.2 Las imágenes se volvían a descargar siempre
+
+**Causa.** La ruta respondía con `Cache-Control: no-cache, private` y **sin
+`ETag` ni `Last-Modified`**. Sin validadores el cliente no puede revalidar, así
+que Coil bajaba **la imagen entera en cada carga del catálogo**.
+
+Y había dos problemas más en la misma ruta:
+
+- **Creaba una sesión por imagen**, porque vivía en `web.php` y le aplicaba el
+  grupo de middleware completo: `Set-Cookie` en cada foto y una fila en la
+  tabla `sessions`.
+- **Cargaba el archivo entero en memoria** con `Storage::get()`, sin streaming
+  ni *range requests*.
+
+**Arreglo.** Un controlador propio registrado fuera de todo grupo de
+middleware, con `BinaryFileResponse`, `ETag`, `Last-Modified` y una caché
+diferenciada: un año e `immutable` para las fotos de producto —el nombre es un
+ULID, si la foto cambia cambia la URL— y `private` con revalidación para los
+comprobantes de pago, que son el justificante de una persona.
+
+**Verificación.** `Cache-Control: immutable, max-age=31536000, public`, sin
+`Set-Cookie`, y una segunda petición con `If-None-Match` devuelve **304**.
+
+### 4.3 Cuatro pantallas pedían la misma configuración por separado
+
+**Arreglo.** Un repositorio con caché y `Mutex`.
+
+### 4.4 La Billetera pedía el usuario entero cada 15 segundos
+
+**Causa.** Un bucle para leer un campo que solo cambia cuando el propio
+repartidor entrega.
+
+**Arreglo.** Fuera el bucle. Y el 9/11, el caso que sí venía de fuera —que el
+administrador pague el balance— pasó a resolverse **por evento**, no
+preguntando.
+
+### 4.5 El buscador pedía al servidor en cada tecla
+
+**Arreglo.** El catálogo se descarga una vez y el filtrado es local. Decisión
+consciente, documentada con su límite: deja de valer cuando haya cientos de
+productos.
+
+---
+
+## 5. Fiabilidad
+
+### 5.1 Un Reverb caído hacía *rollback* del pedido
+
+**Síntoma.** Al crear un pedido con el contenedor de Reverb apagado, la
+petición fallaba y **el pedido no se guardaba**, con el comprobante ya subido
+al disco.
+
+**Causa.** Los eventos son `ShouldBroadcastNow`, o sea síncronos dentro de la
+misma petición, y el `event()` iba **dentro del `DB::transaction`**. La
+excepción del cliente de Pusher subía por toda la pila y deshacía la
+transacción.
+
+Y levantar Reverb es un paso aparte del arranque, así que olvidarlo es lo
+normal, no lo excepcional.
+
+**Arreglo.** `App\Support\Eventos`, que registra el fallo y **continúa**. El
+criterio: el tiempo real es una comodidad; que el Tablero no se recargue solo
+es un inconveniente, que un pedido no se guarde es una venta perdida.
+
+> **Por qué no se usa la cola**, que sería la solución de libro:
+> `QUEUE_CONNECTION=database` pero **nadie ejecuta `queue:work`**. Los eventos
+> se acumularían en la tabla `jobs` y el tiempo real dejaría de funcionar **sin
+> un solo error**, que es peor.
+
+### 5.2 Un Reverb que no responde colgaba la petición
+
+Distinto del anterior: uno que *rechaza* la conexión falla rápido; uno que no
+contesta esperaba al timeout por defecto de Guzzle. **Arreglo:**
+`connect_timeout` 1 s y `timeout` 2 s.
+
+### 5.3 `assembleRelease` dejaba un APK sin firmar, en silencio
+
+Terminaba con éxito y producía `app-release-unsigned.apk`, que no se puede
+instalar. **Arreglo:** la tarea **falla** con un mensaje que dice qué añadir.
+
+### 5.4 El token de notificaciones no se reintentaba
+
+Si el registro fallaba por falta de red, no se volvía a intentar hasta el
+siguiente arranque. **Arreglo:** WorkManager con `NetworkType.CONNECTED`.
+
+---
+
+## 6. Interfaz y coherencia
+
+### 6.1 Entrar al carrito saltaba directamente a Mis pedidos
+
+**Síntoma.** Con un pedido recién creado, tocar la pestaña Carrito llevaba al
+Checkout o a Mis pedidos, saltándose pantallas.
+
+**Causa, que estaba en otro sitio.** Al crear el pedido se navegaba con
+`popUpTo(start) { saveState = true }`, y en ese momento la pila era
+`Catálogo → Carrito → Checkout`: `saveState` la guardó **completa**. Después,
+al tocar la pestaña Carrito —que navega con `restoreState`— Navigation
+restauraba esa pila y volvía a poner el Checkout encima.
+
+**La lección.** `saveState` y `restoreState` son un **par**: cualquier
+`navigate` que guarde estado le está dejando algo a cualquier `navigate` que
+lo restaure, aunque estén en archivos distintos y escritos con meses de
+diferencia.
+
+### 6.2 El buscador no encontraba palabras con tilde
+
+"platano" no encontraba "plátano". **Arreglo:** normalización NFD quitando
+diacríticos, aplicada **una vez** al texto buscado y no por producto y por
+tecla.
+
+### 6.3 El identificador del pedido no coincidía con el del administrador
+
+**Síntoma.** El cliente veía "Pedido #5" y los números saltaban: 1, 2, 5, 6.
+
+**Causa, y el problema de fondo.** El número salía de un `max()+1` por
+cliente, así que al borrar un pedido ese número no se reutilizaba. Pero lo
+grave era otra cosa: **Filament muestra el `id`**. El mismo pedido era **#5**
+para el cliente y **#13** para el administrador, así que un cliente que
+dijera "mi pedido #5" mandaba al admin **al pedido de otra persona**.
+
+**Arreglo.** El cliente ve la **fecha**, que no tiene huecos, no miente y es
+como la gente se refiere a un pedido de verdad. El repartidor pasa a ver el
+`id` real, el mismo que el administrador: son los dos que necesitan hablar del
+mismo pedido entre ellos.
+
+### 6.4 Tras confirmar una entrega, el botón decía "Escanear otro"
+
+No significaba nada: el repartidor acaba de terminar su viaje y no tiene otro
+QR delante. **Arreglo:** el botón depende del desenlace, y una entrega
+correcta lleva a la billetera, donde se ve el incentivo recién acreditado.
+
+### 6.5 El balance solo se actualizaba arrastrando para refrescar
+
+Cuando el administrador pagaba, el repartidor no se enteraba. **Arreglo:** un
+evento por el canal privado que ya estaba conectado.
+
+### 6.6 Dos mensajes contradictorios a la vez en el Tablero
+
+Salían "no hay viajes disponibles" y "no se pudieron cargar" simultáneamente.
+**Arreglo:** los dos textos salen de un `if/else` sobre el mismo campo, así
+que son excluyentes por construcción.
+
+---
+
+## 7. Qué enseña todo esto
+
+Tres patrones se repiten, y son más interesantes que los defectos sueltos.
+
+**1. Lo que compila no es lo que funciona.** Cuatro de los defectos más graves
+—el modo repartidor inservible, el APK sin permiso de http, el `redirect_uri`
+equivocado, el APK sin firmar— **compilaban perfectamente**. Se vieron al
+ejecutar, y tres de ellos solo con el APK de entrega en un teléfono real. Es
+el argumento de por qué la fase de pruebas en celular físico no era opcional.
+
+**2. Un fallo en silencio es peor que un error.** El patrón más repetido no es
+"algo falla", es "algo **no** falla y debería": un `null` que se convierte en
+`{}`, un APK sin firmar que termina con éxito, un callback de autorización que
+nunca se ejecuta, un índice que nadie echa de menos hasta que hay datos. Por
+eso varios arreglos consisten en **hacer que algo falle ruidosamente**.
+
+**3. Arreglar algo obliga a mirar al lado.** El canal `admin.pedidos` se
+encontró al documentar el arreglo del canal vecino. El `redirect_uri` se
+encontró al registrar la huella en Azure. El permiso de http se encontró al
+preparar el APK firmado. Ninguno se buscaba.
