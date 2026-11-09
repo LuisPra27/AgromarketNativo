@@ -2298,14 +2298,6 @@ a mitad de tesis** — pero que el coste sea alto no lo convierte en una decisi�
 de diseño. Está sin decidir, y la dirección es cuestión de gusto: hay que
 elegirla y aplicarla de una pasada.
 
-**R8 está activado pero no verificado en ejecución.** `assembleRelease`
-compila y `missing_rules.txt` ya no se genera, pero eso solo prueba que R8 no
-*aborta*. Lo que R8 rompe —un DTO que deja de deserializar, una clase que se
-instancia por reflexión y ya no está— **se ve al ejecutar el APK de release**,
-no al compilarlo. Hasta que no haya un APK firmado corriendo en el celular con
-el flujo completo, esto está a medias. No es una decisión: es la mitad de la
-tarea.
-
 **El mapa del campus es provisional.** `assets/mapa_campus.webp` (3778×3191) es
 **lossy**, y para texto y líneas finas conviene lossless. Y lo importante: los
 pines guardados son **porcentajes de ESA imagen**. Si cambia el encuadre, los
@@ -2364,6 +2356,7 @@ que no tenerla.
 | El APK de **release** sin permiso de http: no podia hablar con el backend, y el fallo habria parecido de R8 (§4.1c) | 8/11/2026 |
 | `assembleRelease` dejando un APK **sin firmar** en silencio (§4.1b) | 8/11/2026 |
 | El `redirect_uri` de MSAL compartido por las dos variantes (§7.2) | 8/11/2026 |
+| **R8 verificado EN EJECUCION** con el APK firmado: ninguna regla propia hizo falta mas alla de los `-dontwarn` de Tink (§21.5) | 8/11/2026 |
 | `Provisional()` y los dos `EnConstruccion()` | 7/11/2026 |
 | `AuthApi.login()` + `LoginRequest` (cero llamadas) | 7/11/2026 |
 | `PedidoAsignadoDelivery` (evento que nadie disparaba) | 7/11/2026 |
@@ -2479,9 +2472,26 @@ sistema **no entrega ninguna notificación** hasta que alguien abra la app a
 mano. Pasa con cualquier app y no se puede evitar desde el código. Distinto de
 cerrarla deslizándola, que sí entrega (punto 2).
 
-**Lo que sigue sin probarse es la fase 2**: el APK **firmado**, la huella de
-firma registrada en Azure y, con eso, **R8 en ejecución** (§21.2). Es lo único
-que queda entre el código y la entrega.
+**La fase 2 tambien quedo cerrada el 8/11/2026.** El APK firmado, instalado y
+ejercitado en el mismo telefono:
+
+- **El login funciona con la firma de release**, o sea que la huella registrada
+  en Azure y el `redirect_uri` por variante (§7.2) son correctos.
+- **R8 no rompio nada.** Las cinco librerias que podian caerse por reflexion
+  quedaron ejercitadas: MSAL en el login, Retrofit y kotlinx.serialization en
+  el catalogo, Coil en las imagenes, `pusher-java-client` en los dos canales
+  privados, y CameraX + ML Kit en el escaneo del QR, que acabo con el pedido en
+  `entregado` y el balance subiendo. **Ninguna regla propia hizo falta** mas
+  alla de los cinco `-dontwarn` de Tink.
+- Se confirmo tambien en release el arreglo del **204** (§13.1): el Tablero
+  pidio `viaje-actual` y, al no haber viaje, pidio `disponibles`.
+
+> **Como se diagnostica el release, porque no es con logcat.** Los `Log.d` del
+> proyecto van dentro de `if (BuildConfig.DEBUG)`, asi que R8 elimina la rama
+> entera y en release no hay ni una linea propia en logcat. La evidencia se
+> lee en el **log de peticiones del backend** (`docker logs
+> agromarket-backend-dev`), que para esto es mejor: muestra exactamente que
+> llama la app y en que orden.
 
 ### 21.6 El login tras el cambio de tenant
 

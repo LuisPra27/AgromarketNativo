@@ -208,12 +208,13 @@ Dos cosas más que conviene recordar al repetir las pruebas:
 
 ---
 
-## Fase 2 — APK de entrega — **2.1, 2.2 y 2.2b hechos el 8/11/2026**
+## Fase 2 — APK de entrega — **COMPLETA el 8/11/2026**
 
-Esto es lo que puede dejar la app **inservible el día de la entrega**. El
-keystore existe, los dos hashes están registrados en Azure y la app ya manda el
-URI que le toca en cada variante. **Queda 2.3: firmar de verdad y ejecutar**,
-que es lo único que verifica R8.
+Esto es lo que puede dejar la app **inservible el día de la entrega**, y ya
+está hecho: keystore, los dos hashes en Azure, el `redirect_uri` por variante,
+el `signingConfig` y **el APK firmado instalado y ejercitado en el teléfono**.
+Con eso quedó verificado R8 en ejecución, que era lo único que no se podía
+afirmar compilando.
 
 ### 2.1 Crear el keystore, FUERA del repo — **HECHO el 8/11/2026**
 
@@ -319,7 +320,7 @@ Verificado el 8/11/2026 sin firmar nada: el APK de release contiene el
 `res/Fp.json`, porque en release AAPT2 acorta las rutas de recursos) y su
 manifest fusionado lleva el `android:path` que le corresponde.
 
-### 2.3 Firmar, instalar y repetir lo esencial
+### 2.3 Firmar, instalar y repetir lo esencial — **HECHO el 8/11/2026**
 
 El `signingConfig` ya está en `app/build.gradle.kts` (8/11/2026, ver
 ARQUITECTURA.md §4.1b). Lee el keystore y la contraseña de
@@ -387,10 +388,30 @@ está— se ve **al ejecutar**. Si algo falla solo en release y no en debug, es 
 mira `app/build/outputs/mapping/release/` y añade el `-keep` en
 `app/src/release/keepRules/msal-tink.keep`.
 
-Los sospechosos, por orden: los DTO de kotlinx.serialization, MSAL y
-`pusher-java-client`. Las tres traen sus propias reglas, así que lo más probable
-es que no haya nada que hacer, pero es exactamente lo que no se puede afirmar
-sin ejecutarlo.
+Los sospechosos eran los DTO de kotlinx.serialization, MSAL y
+`pusher-java-client`. **Las tres traian sus propias reglas y no hizo falta
+tocar nada**, pero eso es exactamente lo que no se podia afirmar sin
+ejecutarlo.
+
+#### Resultado del 8/11/2026
+
+| Caso | Evidencia | Que prueba bajo R8 |
+|---|---|---|
+| 1 Login | `POST /api/auth/microsoft` | MSAL + la huella de release en Azure |
+| — | `POST /api/auth/push-token` | WorkManager, token nuevo tras reinstalar |
+| — | `categorias`, `productos`, imagenes | Retrofit, kotlinx.serialization, Coil |
+| 3 Pedido | Pedido 15, delivery, con pin y comprobante | Multipart, Photo Picker, mapa |
+| 7/9 | `viaje-actual` y luego `disponibles` | El arreglo del 204, tambien en release |
+| 10 Escaneo | `repartidor/11/complete`, pedido a `entregado` | **CameraX + ML Kit** |
+| — | Balance del repartidor a 1.50 | El incentivo se acredita |
+| Tiempo real | Cuatro `broadcasting/auth` | pusher-java-client, los dos canales privados |
+| 12 Push | Sin errores de FCM en `laravel.log` | FcmPushService |
+
+> **En release no hay logs de la app.** Los `Log.d` van dentro de
+> `if (BuildConfig.DEBUG)` y R8 elimina la rama entera, asi que logcat no
+> sirve para diagnosticar. Se mira
+> `docker logs agromarket-backend-dev`, que ademas es mejor evidencia: dice
+> exactamente que llamo la app y en que orden.
 
 ---
 
@@ -515,21 +536,16 @@ listo para reconstruir en cinco minutos.
 
 ---
 
-## Lo único que queda
+## Lo que queda
 
-La **fase 2**, y dentro de ella lo que de verdad importa es que **R8 no se ha
-verificado nunca en ejecución**. Que `assembleRelease` compile solo prueba que
-R8 no aborta; lo que R8 rompe —un DTO que deja de deserializar, una clase que
-se instancia por reflexión y ya no está— se ve con el APK instalado y
-corriendo.
+Las tres fases estan hechas. Lo que sigue **no es prueba, es trabajo**:
 
-Lo de 2.1 y 2.2 ya está, y con ello la espera de Azure, que era lo que no se
-podía dejar para el final. Queda **2.3 entero**:
+1. **El canal `admin.pedidos`** sigue siendo publico y su payload lleva el
+   nombre del cliente (README, punto 0.b). Hay que cerrarlo **antes de
+   hospedar nada**.
+2. **Payphone**, al final de la cola por decision propia.
+3. **Probar el consentimiento con una cuenta de la ULEAM que nunca haya usado
+   la app** (README, punto 2). Las que ya entraron consintieron en su dia,
+   asi que no prueban nada.
 
-1. Declarar el `signingConfig` en `app/build.gradle.kts`, con la contraseña en
-   `local.properties`.
-2. `assembleRelease`, instalar el APK **firmado** y repasar los casos 1, 3, 7,
-   10 y 12 de la fase 1.
-
-Si el login falla solo en release, es la huella de Azure. Si falla otra cosa
-solo en release, es R8.
+Y para la demostracion, la fase 3.

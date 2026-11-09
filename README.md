@@ -112,7 +112,7 @@ Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
    prueban nada. **Hay que probar con una cuenta de la ULEAM que nunca haya usado la app**; si le
    sale la pantalla de consentimiento y puede aceptar, el tema esta cerrado.
 
-3. **Reglas de R8 para el build de release.** Hecho **a nivel de build** el 7/11/2026:
+3. ~~**Reglas de R8 para el build de release.**~~ **Cerrado el 8/11/2026**, verificado EN EJECUCION con el APK firmado: login, catalogo, pedido con comprobante, escaneo del QR y los dos canales privados funcionan bajo R8, y no hizo falta ninguna regla propia mas alla de los -dontwarn de Tink. Lo que sigue abajo se deja por las trampas del DSL. Hecho a nivel de build el 7/11/2026:
    `optimization { enable = true }` y `assembleRelease` compila, con `missing_rules.txt` vacío. Las
    únicas reglas propias son cinco `-dontwarn` de `com.google.crypto.tink`, en
    `app/src/release/keepRules/msal-tink.keep`; kotlinx.serialization, Retrofit, Hilt, MSAL y
