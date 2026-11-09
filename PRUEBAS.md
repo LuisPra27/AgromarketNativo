@@ -404,7 +404,52 @@ poder verlo. Y hay dos cosas distintas que aqui se llaman "internet":
 | Internet de verdad | Login de Microsoft y entrega de FCM | El login si, ver abajo. FCM no |
 | Red local telefono <-> laptop | Catalogo, pedidos, QR, Reverb | No |
 
-### 3.1 El montaje: hotspot DEL TELEFONO
+### 3.1 El montaje recomendado: ZeroTier
+
+Hay ZeroTier instalado en el laptop y en el telefono, y es **mejor que el
+hotspot** para esto por un motivo concreto: **la IP del laptop en la red
+virtual no cambia**.
+
+```
+Red ZeroTier : 2873fd00f2e9f0d9
+IP del laptop: 10.160.207.179/24
+```
+
+Esa IP es la misma en casa, en la universidad o en cualquier sitio, asi que
+`API_HOST` se configura **una vez** y el APK se compila **una vez**. Con el
+hotspot hay que reconstruir cada vez que la IP cambie, que es justo lo que no
+se quiere estar haciendo delante del tutor.
+
+**Lo que hay que hacer una sola vez:**
+
+1. **Poner la interfaz de ZeroTier como red PRIVADA en Windows.** Viene como
+   publica, y en ese perfil el firewall bloquea las conexiones entrantes: el
+   telefono no veria los puertos 8000 ni 8080. En PowerShell **como
+   administrador**:
+
+   ```powershell
+   Set-NetConnectionProfile -InterfaceAlias "ZeroTier One [2873fd00f2e9f0d9]" -NetworkCategory Private
+   ```
+
+2. En `local.properties`: `API_HOST=http://10.160.207.179:8000`. De ahi salen
+   solos `WS_HOST` y el `network_security_config.xml`, asi que no hay nada mas
+   que tocar.
+
+3. Reconstruir e instalar: `.\gradlew :app:assembleRelease` y
+   `adb install -r app/build/outputs/apk/release/app-release.apk`.
+
+**El dia de la demostracion**, solo hay que comprobar que ZeroTier esta
+conectado en los dos lados y que los contenedores estan arriba.
+
+**Lo que ZeroTier NO resuelve:** necesita internet en **los dos** extremos. Si
+no hay internet, no hay red virtual y no hay nada. Para ese caso esta el
+hotspot (3.2), que funciona sin internet salvo para el login y FCM.
+
+En Android ZeroTier corre como VPN, pero **solo enruta la subred de la red
+virtual**, asi que el login de Microsoft y las notificaciones de FCM siguen
+saliendo por la conexion normal del telefono.
+
+### 3.2 Plan B: hotspot DEL TELEFONO
 
 **El laptop se conecta al movil, no al reves.** Asi:
 
@@ -427,7 +472,8 @@ Pasos:
    probable de todo este montaje.
 3. `ipconfig` en el laptop y apuntar la **IPv4 del adaptador WiFi**, que ahora
    es la del hotspot (suele ser `192.168.x.x`).
-4. Poner esa IP en `API_HOST` de `local.properties`.
+4. Poner esa IP en `API_HOST` de `local.properties`. **Esto obliga a
+   reconstruir el APK**, y es la desventaja frente a ZeroTier (3.1).
 5. Levantar el backend: `.\scripts\docker.ps1 up`, `.\scripts\backend.ps1 start`
    y `.\scripts\backend.ps1 reverb`. Los dos escuchan en `0.0.0.0`, asi que son
    alcanzables desde la red.
@@ -440,7 +486,7 @@ Pasos:
    Si no carga, es la red o el firewall, no la app. Comprobarlo antes ahorra
    media hora de buscar en el sitio equivocado.
 
-### 3.2 Si no hay datos moviles
+### 3.3 Si no hay datos moviles
 
 El **login de Microsoft solo necesita internet la primera vez**. La sesion se
 guarda en DataStore y no caduca sola, asi que:
@@ -456,7 +502,7 @@ el aviso existe y mostrando el `storage/logs/laravel.log` del backend, donde
 QR, escaneo, incentivo, tiempo real— funciona sin internet, porque Reverb es
 local.
 
-### 3.3 Ensayo general
+### 3.4 Ensayo general
 
 **Hacer el montaje entero en casa el dia antes**, con el hotspot, no con el
 WiFi de casa: es una red distinta, con otra IP y otro perfil de firewall. Un
