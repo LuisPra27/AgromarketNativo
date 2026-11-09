@@ -290,6 +290,67 @@ KEYSTORE_PASSWORD=...
 KEYSTORE_ALIAS=agromarket     # opcional, es el valor por defecto
 ```
 
+### 4.1c El http en claro, permitido solo contra el backend
+
+El backend de desarrollo habla **http**, y desde API 28 Android lo bloquea por
+defecto. Hasta el 8/11/2026 el permiso vivía en
+`app/src/debug/AndroidManifest.xml`, o sea **solo en debug**.
+
+Eso era una bomba de relojería para la entrega: **el APK de release no podía
+hablar con el backend**, y como el manifest de release compila igual de bien,
+el fallo solo aparece al ejecutar. Los cinco casos de prueba habrían fallado y
+el sospechoso natural habría sido R8, que no tenía nada que ver.
+
+Ahora el permiso es un `network_security_config.xml` **generado en tiempo de
+compilación** a partir de `API_HOST`:
+
+```xml
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">192.168.100.12</domain>
+    </domain-config>
+</network-security-config>
+```
+
+- **Generado y no escrito a mano**, por lo mismo que `WS_HOST` se deriva de
+  `API_HOST`: una IP escrita en un recurso sería una segunda copia que se
+  desincroniza. Al salir de `API_HOST` vale igual para la IP de la WiFi que
+  para el `10.0.2.2` del emulador, sin tocar nada.
+- **El permiso es para un host, no global.** `usesCleartextTraffic="true"`
+  habría abierto el http contra cualquier servidor; aquí todo lo demás sigue
+  exigiendo TLS.
+- Cubre también el WebSocket de Reverb: `ws://` contra ese mismo host, porque
+  la configuración va por dominio y el puerto no entra en la comparación.
+- `src/debug/AndroidManifest.xml` **se borró**. Con un `networkSecurityConfig`
+  presente, `usesCleartextTraffic` se ignora en API 24+, así que dejarlo solo
+  habría despistado.
+
+> **Esto es una concesión al entorno de desarrollo**, no una decisión de
+> arquitectura. El día que el backend esté hospedado con TLS, lo correcto es
+> **borrar la tarea entera** y dejar que `base-config` exija https. Está en
+> §21.2 como deuda, no en §21.1.
+
+> **Trampa de AGP 9.** La primera versión registraba la carpeta generada con
+> `sourceSets["main"].res.srcDir(tarea)`, y AGP la rechaza: *"You cannot add
+> Provider instances to the Android SourceSet API"*. Obliga a la **Variant
+> API**, que es la que sabe distinguir una carpeta generada de una estática y
+> arrastra la dependencia de tarea sola:
+>
+> ```kotlin
+> androidComponents {
+>     onVariants { variant ->
+>         val tarea = tasks.register<GenerarSeguridadRed>("generarSeguridadRed$sufijo") { ... }
+>         variant.sources.res?.addGeneratedSourceDirectory(tarea, GenerarSeguridadRed::salida)
+>     }
+> }
+> ```
+>
+> `addGeneratedSourceDirectory` fija además el directorio de salida, así que la
+> tarea no tiene que saber dónde escribe. Y la tarea necesita ser una **clase
+> con tipo** (`@get:Input`, `@get:OutputDirectory`), no un `tasks.register {}`
+> anónimo.
+
 ### 4.2 `NetworkModule` — `di/NetworkModule.kt`
 
 Módulo de Hilt en `SingletonComponent`. Provee cinco cosas:
@@ -2052,7 +2113,8 @@ $env:JAVA_HOME = "D:\Android Studio\jbr"; .\gradlew :app:assembleDebug
 Cambiar `local.properties` **obliga a recompilar**, porque va a `BuildConfig`.
 
 El tráfico http sin cifrar está permitido **solo en debug**, vía
-`app/src/debug/AndroidManifest.xml` con `usesCleartextTraffic="true"`.
+un `network_security_config.xml` **generado** desde `API_HOST` (§4.1c), que
+permite http en claro solo contra ese host.
 
 ### Si se clona el repo en limpio
 
@@ -2161,7 +2223,7 @@ Ver §16.2 para la tabla completa.
 | `res/values/strings.xml` | `canal_pedidos_id` = `"pedidos"` |
 | `res/mipmap-*/ic_launcher_frente.png` | Icono adaptativo con el logo al 66% sobre blanco |
 | `assets/mapa_campus.webp` | 3778×3191. Provisional |
-| `app/src/debug/AndroidManifest.xml` | `usesCleartextTraffic` solo en debug |
+| `app/build/generated/res/generarSeguridadRed*/` | `network_security_config.xml` generado desde `API_HOST` (§4.1c) |
 
 ---
 
@@ -2249,6 +2311,15 @@ tarea.
 pines guardados son **porcentajes de ESA imagen**. Si cambia el encuadre, los
 pines viejos apuntan a otro sitio y hay que actualizar `RELACION_MAPA`.
 
+**El http en claro sigue permitido contra el backend.** El
+`network_security_config.xml` generado (§4.1c) lo limita al host de
+`API_HOST` y todo lo demás exige TLS, que es lo correcto **mientras el backend
+no tenga TLS**. Pero sigue siendo tráfico sin cifrar: el token Bearer y el
+comprobante de pago viajan en claro por la WiFi. En la LAN de pruebas da
+igual; el día que esto se hospede, lo que toca es **borrar la tarea
+`GenerarSeguridadRed`** y dejar que `base-config` exija https, no ampliar la
+excepción al nuevo dominio.
+
 **`admin.pedidos` sigue siendo un canal PÚBLICO con datos personales dentro**
 (encontrado el 8/11/2026, **sin arreglar**). Es exactamente el mismo fallo que
 se corrigió en `repartidores`, en el canal de al lado, y se pasó por alto:
@@ -2290,6 +2361,9 @@ que no tenerla.
 | Dos notificaciones de pedidos distintos pisándose (`notify(tag, id)` + requestCode por `tipo:pedido_id`, §14.3) | 8/11/2026 |
 | Entrar al carrito saltando al Checkout por el `saveState` de otro `navigate` (§8.2) | 8/11/2026 |
 | El pin del mapa opcional en delivery, en cliente y servidor (§10.2) | 8/11/2026 |
+| El APK de **release** sin permiso de http: no podia hablar con el backend, y el fallo habria parecido de R8 (§4.1c) | 8/11/2026 |
+| `assembleRelease` dejando un APK **sin firmar** en silencio (§4.1b) | 8/11/2026 |
+| El `redirect_uri` de MSAL compartido por las dos variantes (§7.2) | 8/11/2026 |
 | `Provisional()` y los dos `EnConstruccion()` | 7/11/2026 |
 | `AuthApi.login()` + `LoginRequest` (cero llamadas) | 7/11/2026 |
 | `PedidoAsignadoDelivery` (evento que nadie disparaba) | 7/11/2026 |

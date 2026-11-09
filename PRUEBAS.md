@@ -342,11 +342,43 @@ Con eso:
 .\gradlew :app:assembleRelease
 ```
 
+**Antes de instalar hay que DESINSTALAR la app de debug.** Android se niega a
+actualizar un APK con una firma distinta (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`),
+y debug y release estan firmados con claves diferentes a proposito. El `-r` de
+`adb install` **no** sirve para esto: reinstala, pero no cambia de firma.
+
 ```bash
-D:\Android\Sdk\platform-tools\adb install -r app/build/outputs/apk/release/app-release.apk
+D:\Android\Sdk\platform-tools\adb uninstall ec.uleam.fcvt.agromarket
 ```
 
+```bash
+D:\Android\Sdk\platform-tools\adb install app/build/outputs/apk/release/app-release.apk
+```
+
+Desinstalar **borra la sesion, el carrito y la cola de escaneos**, y eso aqui
+viene bien: las pruebas empiezan por el login, y de paso se vuelve a registrar
+el token de FCM desde cero, que es justo lo que interesa comprobar.
+
+Para volver a debug despues hay que hacer lo mismo al reves: desinstalar el
+release primero.
+
+Verificar que el APK quedo bien firmado, antes de tocar el telefono:
+
+```bash
+D:\Android\Sdk\build-tools\36.0.0\apksigner.bat verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+El `SHA-1 digest` que imprima tiene que ser el del keystore de release
+(`946221740801fe3e58d11bd613737b3b594c74ca`), que en base64 es el hash
+registrado en Azure. Si no coincide, el login fallara y no sera culpa de R8.
+
 Y volver a pasar los casos **1, 3, 7, 10 y 12** de la fase 1.
+
+> Si **todas** las llamadas de red fallan en release y ninguna en debug, no es
+> R8: mira que el `network_security_config.xml` generado lleve el host de
+> `API_HOST` (§4.1c de ARQUITECTURA.md). Hasta el 8/11/2026 el permiso de http
+> vivia solo en el manifest de debug y el APK de release no podia hablar con el
+> backend.
 
 **Esto es lo que verifica R8, y es la mitad que falta.** Que
 `assembleRelease` compile solo prueba que R8 no *aborta*. Lo que R8 rompe —un

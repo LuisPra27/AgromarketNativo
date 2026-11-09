@@ -111,10 +111,19 @@ buildConfig = true
   al compilar. El tercer argumento es código fuente literal: por eso lleva comillas escapadas.
 - `buildConfig = true`: desde AGP 8 la clase no se genera por defecto.
 
-**Verificar:** `app\build\generated\source\buildConfig\debug\ecLeamcvtgromarket\BuildConfig.java`
+**Verificar:** `app\build\generated\source\buildConfig\debug\ec\uleam\fcvt\agromarket\BuildConfig.java`
 contiene `public static final String API_HOST = "http://...";`.
 
-### 1.2 http solo en debug — HECHO
+### 1.2 http solo en debug — HECHO, y **sustituido el 8/11/2026**
+
+> **Este paso ya no es asi.** Se deja porque explica de donde viene el
+> problema, pero `app/src/debug/AndroidManifest.xml` **se borro**: permitir el
+> http solo en debug dejaba al APK de **release** sin poder hablar con el
+> backend, y eso solo se nota al ejecutar, asi que el fallo habria parecido de
+> R8. Ahora es un `network_security_config.xml` generado desde `API_HOST`, que
+> permite http **solo contra ese host** en las dos variantes. Ver
+> ARQUITECTURA.md §4.1c.
+
 
 #### `D:\Agromarket\app\src\debug\AndroidManifest.xml` (archivo nuevo)
 
@@ -143,7 +152,7 @@ Desde Android 9 el http sin cifrar está bloqueado. El Expo lo permitía tambié
 El token vive también en DataStore (sección 2), pero el interceptor no puede esperar a una lectura
 asíncrona en cada petición, así que mantiene una copia en memoria.
 
-#### `D:\Agromarket\app\src\main\java\ecLeamcvtgromarket\data\session\TokenHolder.kt`
+#### `D:\Agromarket\app\src\main\java\ec\uleam\fcvt\agromarket\data\session\TokenHolder.kt`
 
 ```kotlin
 package ec.uleam.fcvt.agromarket.data.session
@@ -165,7 +174,7 @@ class TokenHolder @Inject constructor() {
 }
 ```
 
-#### `D:\Agromarket\app\src\main\java\ecLeamcvtgromarket\data\session\SessionEvents.kt`
+#### `D:\Agromarket\app\src\main\java\ec\uleam\fcvt\agromarket\data\session\SessionEvents.kt`
 
 ```kotlin
 package ec.uleam.fcvt.agromarket.data.session
@@ -220,7 +229,7 @@ implementation(libs.okhttp)
 
 ### 1.5 AuthInterceptor — HECHO
 
-#### `D:\Agromarket\app\src\main\java\ecLeamcvtgromarket\data\remote\AuthInterceptor.kt`
+#### `D:\Agromarket\app\src\main\java\ec\uleam\fcvt\agromarket\data\remote\AuthInterceptor.kt`
 
 ```kotlin
 package ec.uleam.fcvt.agromarket.data.remote
@@ -266,7 +275,7 @@ class AuthInterceptor @Inject constructor(
 
 ### 1.6 NetworkModule de Hilt — HECHO
 
-#### `D:\Agromarket\app\src\main\java\ecLeamcvtgromarket\di\NetworkModule.kt`
+#### `D:\Agromarket\app\src\main\java\ec\uleam\fcvt\agromarket\di\NetworkModule.kt`
 
 ```kotlin
 package ec.uleam.fcvt.agromarket.di

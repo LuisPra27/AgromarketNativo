@@ -212,3 +212,60 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
         }
     }
 }
+
+
+// El backend de desarrollo habla http en claro, y desde API 28 Android lo
+// bloquea por defecto. Hasta el 8-nov-2026 el permiso vivia en
+// src/debug/AndroidManifest.xml, o sea SOLO en debug: el APK de release no
+// podia hablar con el backend, y como eso solo se nota al ejecutar, los fallos
+// habrian parecido de R8 sin serlo.
+//
+// Se genera un network_security_config.xml que permite http SOLO para el host
+// de API_HOST; todo lo demas sigue exigiendo TLS. Se GENERA y no se escribe a
+// mano para que no haya una IP duplicada en un recurso: la unica fuente sigue
+// siendo local.properties, igual que WS_HOST. Al venir de API_HOST, vale tanto
+// para la IP de la WiFi como para el 10.0.2.2 del emulador sin tocar nada.
+//
+// Esto es una concesion al entorno de DESARROLLO. El dia que el backend este
+// hospedado con TLS, la linea correcta es borrar la tarea entera y dejar que
+// base-config exija https.
+abstract class GenerarSeguridadRed : DefaultTask() {
+
+    @get:Input
+    abstract val host: Property<String>
+
+    @get:OutputDirectory
+    abstract val salida: DirectoryProperty
+
+    @TaskAction
+    fun generar() {
+        val archivo = salida.get().file("xml/network_security_config.xml").asFile
+        archivo.parentFile.mkdirs()
+        archivo.writeText(
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <!-- GENERADO por la tarea generarSeguridadRed. No editar a mano. -->
+            <network-security-config>
+                <base-config cleartextTrafficPermitted="false" />
+                <domain-config cleartextTrafficPermitted="true">
+                    <domain includeSubdomains="false">${host.get()}</domain>
+                </domain-config>
+            </network-security-config>
+            """.trimIndent()
+        )
+    }
+}
+
+// AGP 9 prohibe meter un Provider en sourceSets ("You cannot add Provider
+// instances to the Android SourceSet API") y obliga a la Variant API, que es
+// la que sabe enganchar una carpeta GENERADA y arrastrar la dependencia de
+// tarea sola. addGeneratedSourceDirectory ademas fija el directorio de salida.
+androidComponents {
+    onVariants { variant ->
+        val sufijo = variant.name.replaceFirstChar { it.uppercase() }
+        val tarea = tasks.register<GenerarSeguridadRed>("generarSeguridadRed$sufijo") {
+            host.set(wsHost)
+        }
+        variant.sources.res?.addGeneratedSourceDirectory(tarea, GenerarSeguridadRed::salida)
+    }
+}

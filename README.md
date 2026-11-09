@@ -34,7 +34,10 @@ Al final, este repositorio se unirá al repositorio principal con
    $env:JAVA_HOME = "D:\Android Studio\jbr"; .\gradlew :app:assembleDebug
    ```
 
-El tráfico http sin cifrar está permitido **solo en debug** (`app/src/debug/AndroidManifest.xml`).
+El tráfico http sin cifrar está permitido **solo contra el host de `API_HOST`**, mediante un
+`network_security_config.xml` que se genera al compilar; todo lo demás exige TLS. Es una
+concesión al backend de desarrollo: cuando este tenga TLS, se borra la tarea `GenerarSeguridadRed`
+de `app/build.gradle.kts`.
 
 ## Documentación del proyecto
 
