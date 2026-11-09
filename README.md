@@ -61,19 +61,14 @@ Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
    suscribe a `private-repartidores` con `subscribePrivate`.
 
 
-0.b **`admin.pedidos` sigue siendo publico, y lleva el nombre del cliente dentro.** Encontrado el
-   8/11/2026 documentando: es **el mismo fallo del punto 0**, en el canal de al lado, y se paso por
-   alto al arreglar aquel. `routes/channels.php` lo declara con autorizacion (`rol ===
-   'administrador'`), pero los seis eventos que emiten ahi usan `new Channel('admin.pedidos')`, asi
-   que el callback nunca se ejecuta. Y el `broadcastWith()` de `PedidoCreado` incluye
-   `'cliente' => $this->pedido->cliente?->nombre_completo`, ademas de id, estado, metodo y total: es
-   **dato personal**, no solo metadato de la operacion. Quien conozca la clave publica de Reverb y
-   alcance el puerto 8080 puede suscribirse y leerlo en vivo. Hoy el riesgo es bajo porque todo
-   corre en la LAN con `APP_ENV=local`, pero **deja de serlo en un VPS con el 8080 expuesto**, que es
-   el siguiente paso del proyecto. Arreglo: `PrivateChannel` en los seis eventos **y** los listeners
-   de `NavigationBadges` de `echo:` a `echo-private:`, lo que obliga a que Echo autorice con la
-   **sesion web** del admin (no el guard `auth:usuario` del movil); hay que comprobar que los badges
-   de Filament siguen funcionando, y por eso no se toco a mitad de las pruebas de campo.
+0.b ~~**`admin.pedidos` es publico y lleva el nombre del cliente dentro.**~~ **Cerrado el 9/11/2026.**
+   Era el mismo fallo del punto 0, en el canal de al lado. Los seis eventos de pedido pasan a
+   `PrivateChannel` y los listeners de Filament de `echo:` a `echo-private:`. Al cerrarlo salieron dos
+   cosas mas: el callback de autorizacion pedia `App\Models\Usuario` cuando el admin del panel entra
+   como `App\Models\User` —y `usuarios` no tiene ningun administrador—, asi que no habria autorizado
+   ni al admin real; y **nadie escuchaba el canal**, porque no hay ninguna inicializacion de Echo en el
+   backend (`resources/js/app.js` contiene `//`). Por eso cerrarlo no rompio nada: los badges del panel
+   ya se calculaban solo al cargar la pagina. Detalle en ARQUITECTURA.md §17.6.
 
 1. ~~**Validacion de dominio en el backend.**~~ **Cerrado.** `AuthController` tiene
    `DOMINIOS_INSTITUCIONALES` (`uleam.edu.ec`, `live.uleam.edu.ec`) y `esCorreoInstitucional()`

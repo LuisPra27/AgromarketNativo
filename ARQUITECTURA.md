@@ -1933,7 +1933,7 @@ Broadcast::channel('usuario.{usuarioId}', fn (Usuario $u, int $id) => $u->id ===
 Broadcast::channel('admin.pedidos', fn (Usuario $u) => $u->rol === 'administrador');
 ```
 
-Los **ocho** eventos de `app/Events/` implementan `ShouldBroadcastNow`
+Los **nueve** eventos de `app/Events/` implementan `ShouldBroadcastNow`
 (**síncrono**, sin worker de colas). Quién dispara cada uno:
 
 | Evento | Lo dispara | Canales |
@@ -1946,6 +1946,7 @@ Los **ocho** eventos de `app/Events/` implementan `ShouldBroadcastNow`
 | `PedidoEntregado` | `PedidoController::complete` | `admin.pedidos` |
 | `RepartidorAprobado` | `UsuarioResource` (Filament) | `private-usuario.{id}` |
 | `RepartidorRechazado` | `UsuarioResource` (Filament) | `private-usuario.{id}` |
+| `BalanceActualizado` | `PedidoController::complete` y `LiquidacionResource` | `private-usuario.{id}` |
 
 (`PedidoAsignadoDelivery` existió y **no lo disparaba nadie**; se borró el
 7/11/2026, junto con su listener en `NavigationBadges`.)
@@ -1995,6 +1996,73 @@ hasta el timeout por defecto de Guzzle, y el cliente se quedaba esperando.
 > Los eventos se acumularían en la tabla `jobs` y el tiempo real dejaría de
 > funcionar **sin un solo error**, que es peor que esto. El día que haya un
 > worker, el camino correcto es `ShouldBroadcast` y quitar este envoltorio.
+
+#### `admin.pedidos` dejó de ser público (9/11/2026)
+
+Los seis eventos de pedido emitían con `new Channel('admin.pedidos')`, o sea
+**canal público**, y su `broadcastWith()` incluye `'cliente' =>
+nombre_completo`: el **nombre de la persona que compra**, además de id,
+estado, método y total. Cualquiera con la clave pública de Reverb y acceso al
+puerto 8080 podía escucharlo.
+
+Es el mismo fallo que se cerró en `repartidores` el 7/11, en el canal de al
+lado, y se pasó por alto entonces.
+
+Al cerrarlo salieron **dos cosas más**, y las dos llevaban ahí desde siempre:
+
+1. **El callback de autorización pedía el modelo equivocado.** Decía
+   `function (Usuario $usuario) { return $usuario->rol === 'administrador'; }`,
+   pero el administrador entra al panel como **`App\Models\User`** (tabla
+   `users`, guard `web`), no como `Usuario`, que es el modelo del móvil. Y
+   `usuarios` no tiene **ningún** administrador. O sea que ni siquiera habría
+   autorizado al admin real. Nunca se notó porque en un canal público el
+   callback **no llega a ejecutarse**.
+
+   Ahora el parámetro va **sin tipo** a propósito: a este canal pueden llegar
+   peticiones desde los **dos** endpoints de autorización —el
+   `/broadcasting/auth` web del panel y el `/api/broadcasting/auth` del
+   móvil—, y con un tipo fijo el del otro modelo reventaría con un
+   `TypeError` (500) en vez de recibir un 403 limpio.
+
+2. **Nadie escuchaba ese canal.** No hay ninguna inicialización de Echo en el
+   backend: `resources/js/app.js` contiene literalmente `//` y no existe
+   ningún `new Echo` en el proyecto. Los `echo:` de `NavigationBadges` nunca
+   se disparan porque `window.Echo` no existe en el navegador del admin.
+
+   Por eso cerrar el canal **no rompe nada**: los badges del panel ya se
+   calculaban solo en `mount()`, al cargar la página. Los listeners se pasaron
+   igualmente a `echo-private:` para que, el día que se conecte Echo, el canal
+   esté bien desde el primer momento.
+
+> **Lo que falta para que los badges sean de verdad en vivo** es inicializar
+> Echo en el panel apuntando a Reverb. No se hizo aquí porque es trabajo del
+> lado admin y no afecta a la app, que es el objeto de la tesis.
+
+#### El balance en tiempo real — `BalanceActualizado`
+
+El balance del repartidor cambia por **dos** motivos, y solo uno se veía:
+
+| Motivo | Antes | Ahora |
+|---|---|---|
+| Entrega (lo hace el propio repartidor) | Se veía: al volver del escáner la pantalla recarga | Igual, más el evento |
+| **Pago del admin** (ocurre en Filament, en otro dispositivo) | **No se veía** hasta arrastrar para refrescar | Llega al instante |
+
+El evento viaja por `private-usuario.{id}`, el **mismo canal** que ya usan
+`repartidor.aprobado` y `repartidor.rechazado`, así que no hubo que suscribir
+nada nuevo: ese canal está conectado desde que hay sesión.
+
+En el cliente, `SessionRepository` lo traduce a `refrescarUsuario()`. Como el
+balance **se deriva de la sesión** (§13.4), con eso se actualizan a la vez el
+Perfil y la Billetera sin que ninguna pantalla pida nada.
+
+`BilleteraViewModel` escucha además el mismo evento, pero **solo recarga
+cuando `motivo == "liquidacion"`**: tras un pago los viajes saltan de
+"realizados" a "cobrados", y ese cambio solo lo sabe el servidor. Tras una
+entrega no hace falta, porque la pantalla ya recarga al volver del escáner.
+
+> El payload lleva el balance, pero **el cliente no lo usa**: pide `auth/me` y
+> deja que el número siga saliendo de una sola fuente. Si lo tomara del
+> evento, Perfil y Billetera podrían acabar mostrando cifras distintas.
 
 ### 17.7 Filament — el panel del admin
 
@@ -2377,6 +2445,15 @@ igual; el día que esto se hospede, lo que toca es **borrar la tarea
 `GenerarSeguridadRed`** y dejar que `base-config` exija https, no ampliar la
 excepción al nuevo dominio.
 
+**El http en claro sigue permitido contra el backend.** El
+`network_security_config.xml` generado (§4.1c) lo limita al host de
+`API_HOST` y todo lo demás exige TLS, que es lo correcto **mientras el backend
+no tenga TLS**. Pero sigue siendo tráfico sin cifrar: el token Bearer y el
+comprobante de pago viajan en claro por la WiFi. En la LAN de pruebas da
+igual; el día que esto se hospede, lo que toca es **borrar la tarea
+`GenerarSeguridadRed`** y dejar que `base-config` exija https, no ampliar la
+excepción al nuevo dominio.
+
 **`admin.pedidos` sigue siendo un canal PÚBLICO con datos personales dentro**
 (encontrado el 8/11/2026, **sin arreglar**). Es exactamente el mismo fallo que
 se corrigió en `repartidores`, en el canal de al lado, y se pasó por alto:
@@ -2443,6 +2520,8 @@ que no tenerla.
 | `GET productos/{producto}` (ruta muerta) | 7/11/2026 |
 | El historial de viajes en la Billetera, con `GET repartidor/mis-viajes` recuperado de git y `pedidos.liquidacion_id` (§13.4) | 9/11/2026 |
 | El dialogo del escaner diciendo "Escanear otro" tras una entrega correcta (§13.4) | 9/11/2026 |
+| `admin.pedidos` publico con el nombre del cliente en el payload, y su callback de autorizacion pidiendo el modelo equivocado (§17.6) | 9/11/2026 |
+| El balance del repartidor, que solo se actualizaba arrastrando para refrescar (§17.6) | 9/11/2026 |
 | El canal `repartidores` público -> `PrivateChannel` | 7/11/2026 |
 | `kotlinx-serialization-json` a la estable `1.12.0` | 7/11/2026 |
 | R8 activado en release (a nivel de build; ver §21.2) | 7/11/2026 |

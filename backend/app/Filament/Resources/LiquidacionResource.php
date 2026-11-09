@@ -106,6 +106,13 @@ class LiquidacionResource extends Resource
                         }
                     );
 
+                    // El repartidor se entera AL INSTANTE, sin tener que
+                    // arrastrar para refrescar: su app ya esta suscrita al
+                    // canal privado usuario.{id}.
+                    \App\Support\Eventos::emitir(
+                        new \App\Events\BalanceActualizado($record->fresh(), 'liquidacion')
+                    );
+
                     Notification::make()
                         ->title('Balance liquidado')
                         ->body("Se reseteó el balance de {$record->nombre_completo} (\${$montoLiquidado}), cubriendo {$viajesPagados} viaje(s).")

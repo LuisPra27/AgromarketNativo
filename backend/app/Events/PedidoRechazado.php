@@ -3,7 +3,7 @@
 namespace App\Events;
 
 use App\Models\Pedido;
-use Illuminate\Broadcasting\Channel;
+use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
@@ -20,7 +20,7 @@ class PedidoRechazado implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new Channel('admin.pedidos'),
+            new PrivateChannel('admin.pedidos'),
         ];
     }
 

@@ -81,7 +81,8 @@ class RealtimeClient @Inject constructor(
             "private-usuario.$usuarioId",
             escuchaUsuario,
             EVENTO_APROBADO,
-            EVENTO_RECHAZADO
+            EVENTO_RECHAZADO,
+            EVENTO_BALANCE
         )
 
         pusher = nuevo
@@ -130,6 +131,9 @@ class RealtimeClient @Inject constructor(
             when (evento.eventName) {
                 EVENTO_APROBADO -> _eventos.tryEmit(EventoRealtime.RepartidorAprobado)
                 EVENTO_RECHAZADO -> _eventos.tryEmit(EventoRealtime.RepartidorRechazado)
+                EVENTO_BALANCE -> _eventos.tryEmit(
+                    EventoRealtime.BalanceActualizado(porPago = motivoDe(evento.data) == "liquidacion")
+                )
             }
         }
     }
@@ -139,6 +143,15 @@ class RealtimeClient @Inject constructor(
     // reventar en el hilo de la libreria.
     private fun idDe(datos: String?): Int? = runCatching {
         json.parseToJsonElement(datos ?: return null).jsonObject["id"]?.jsonPrimitive?.int
+    }.getOrNull()
+
+    // El "motivo" del evento de balance: "entrega" o "liquidacion". Si no
+    // viene o no se puede leer, se devuelve null y el cliente lo trata como
+    // una entrega, que es el caso conservador: refresca el usuario pero no
+    // asume que los viajes hayan cambiado de lista.
+    private fun motivoDe(datos: String?): String? = runCatching {
+        json.parseToJsonElement(datos ?: return null)
+            .jsonObject["motivo"]?.jsonPrimitive?.content
     }.getOrNull()
 
     private fun registrar(mensaje: String) {
@@ -160,5 +173,6 @@ class RealtimeClient @Inject constructor(
         const val EVENTO_PEDIDO_LISTO = "pedido.listo_para_delivery"
         const val EVENTO_APROBADO = "repartidor.aprobado"
         const val EVENTO_RECHAZADO = "repartidor.rechazado"
+        const val EVENTO_BALANCE = "balance.actualizado"
     }
 }

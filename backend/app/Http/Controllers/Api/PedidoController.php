@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use App\Services\FcmPushService;
+use App\Events\BalanceActualizado;
 use App\Events\PedidoCreado;
 use App\Events\PedidoAceptadoRepartidor;
 use App\Events\PedidoEntregado;
@@ -183,6 +184,12 @@ class PedidoController extends Controller
             "Ganaste \${$incentivo} por la entrega.",
             ['tipo' => 'incentivo_acreditado', 'pedido_id' => $pedido->id]
         );
+
+        // Avisa en vivo del balance nuevo. Aqui es poco util porque el propio
+        // repartidor acaba de escanear y su pantalla recarga sola, pero se
+        // emite igual para que el evento signifique siempre lo mismo: "tu
+        // balance cambio", venga de una entrega o de un pago.
+        Eventos::emitir(new BalanceActualizado($request->user()->fresh(), 'entrega'));
 
         return response()->json(['message' => 'Entrega confirmada. ¡Gracias!']);
     }

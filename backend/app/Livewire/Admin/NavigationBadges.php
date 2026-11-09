@@ -19,12 +19,12 @@ class NavigationBadges extends Component
     protected function getListeners()
     {
         return [
-            'echo:admin.pedidos,pedido.creado' => 'actualizarContadores',
-            'echo:admin.pedidos,pedido.aprobado' => 'actualizarContadores',
-            'echo:admin.pedidos,pedido.rechazado' => 'actualizarContadores',
-            'echo:admin.pedidos,pedido.listo_para_delivery' => 'actualizarContadores',
-            'echo:admin.pedidos,pedido.aceptado_repartidor' => 'actualizarContadores',
-            'echo:admin.pedidos,pedido.entregado' => 'actualizarContadores',
+            'echo-private:admin.pedidos,pedido.creado' => 'actualizarContadores',
+            'echo-private:admin.pedidos,pedido.aprobado' => 'actualizarContadores',
+            'echo-private:admin.pedidos,pedido.rechazado' => 'actualizarContadores',
+            'echo-private:admin.pedidos,pedido.listo_para_delivery' => 'actualizarContadores',
+            'echo-private:admin.pedidos,pedido.aceptado_repartidor' => 'actualizarContadores',
+            'echo-private:admin.pedidos,pedido.entregado' => 'actualizarContadores',
         ];
     }
 

@@ -81,6 +81,12 @@ class SessionRepository @Inject constructor(
                 when (evento) {
                     EventoRealtime.RepartidorAprobado,
                     EventoRealtime.RepartidorRechazado -> refrescarUsuario()
+
+                    // El balance vive en el usuario de la sesion, asi que
+                    // refrescarlo actualiza a la vez el Perfil y la Billetera
+                    // sin que ninguna pantalla tenga que pedir nada. Es lo que
+                    // hace que un pago hecho en Filament se vea al instante.
+                    is EventoRealtime.BalanceActualizado -> refrescarUsuario()
                     // Los pedidos listos los escucha el Tablero, no la sesion.
                     is EventoRealtime.PedidoListoParaDelivery -> Unit
                 }

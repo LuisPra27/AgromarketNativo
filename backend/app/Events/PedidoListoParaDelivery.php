@@ -3,7 +3,6 @@
 namespace App\Events;
 
 use App\Models\Pedido;
-use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -23,7 +22,7 @@ class PedidoListoParaDelivery implements ShouldBroadcastNow
     {
         return [
             // admin.pedidos alimenta los badges de navegacion de Filament.
-            new Channel('admin.pedidos'),
+            new PrivateChannel('admin.pedidos'),
             // repartidores es el canal que escuchan los moviles para refrescar
             // el Tablero en vivo. Estaba declarado en routes/channels.php con
             // su autorizacion, pero ningun evento emitia ahi: el Expo se

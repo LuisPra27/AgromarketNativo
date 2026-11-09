@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.dto.LiquidacionDto
+import ec.uleam.fcvt.agromarket.data.realtime.EventoRealtime
+import ec.uleam.fcvt.agromarket.data.realtime.RealtimeClient
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.data.session.EstadoSesion
 import ec.uleam.fcvt.agromarket.data.session.SessionRepository
@@ -37,8 +39,24 @@ data class BilleteraUiState(
 class BilleteraViewModel @Inject constructor(
     private val repartidorApi: RepartidorApi,
     private val sessionRepository: SessionRepository,
+    private val realtimeClient: RealtimeClient,
     private val json: Json
 ) : ViewModel() {
+
+    init {
+        // El BALANCE no hace falta recargarlo aqui: sale de la sesion, y
+        // SessionRepository ya llama a refrescarUsuario() con este mismo
+        // evento. Lo que si hay que recargar son las LISTAS, porque tras un
+        // pago los viajes cambian de "realizados" a "cobrados", y eso solo lo
+        // sabe el servidor.
+        viewModelScope.launch {
+            realtimeClient.eventos.collect { evento ->
+                if (evento is EventoRealtime.BalanceActualizado && evento.porPago) {
+                    cargar()
+                }
+            }
+        }
+    }
 
     // El balance no se guarda aquí: se deriva de la sesión, que es la misma
     // fuente que lee el Perfil. Así nunca muestran números distintos.

@@ -11,4 +11,12 @@ sealed interface EventoRealtime {
     data object RepartidorAprobado : EventoRealtime
 
     data object RepartidorRechazado : EventoRealtime
+
+    // Canal privado "usuario.{id}". El balance del repartidor cambio: o
+    // acaba de entregar, o el admin le pago y lo dejo en cero. El segundo es
+    // el que importa, porque ocurre en Filament, en otro dispositivo.
+    //
+    // `porPago` distingue los dos casos: tras un pago hay que recargar
+    // ademas la lista de viajes, porque todos pasan a "cobrados".
+    data class BalanceActualizado(val porPago: Boolean) : EventoRealtime
 }
