@@ -1048,6 +1048,41 @@ LaunchedEffect(Unit) { viewModel.cargar() }
 
 Recarga al volver a la pestaña. Es el equivalente del `useFocusEffect` del Expo.
 
+#### Cómo se identifica un pedido (9/11/2026)
+
+**Ya no se muestra ningún "#N" al cliente**; cada tarjeta se encabeza con su
+**fecha y hora**. El número anterior venía de `numero_orden_cliente` y tenía
+tres problemas, y solo el primero era estético:
+
+1. **Saltaba números.** Sale de un `max()+1` por cliente, así que al borrar un
+   pedido ese número no se reutiliza nunca. En pruebas se vio `1, 2, 5, 6`.
+2. **No coincidía con el del administrador.** Filament muestra el `id` con la
+   etiqueta "# Pedido". El mismo pedido era **#5** para el cliente y **#13**
+   para el admin, así que un cliente que dijera "mi pedido #5" mandaba al
+   administrador al pedido **de otra persona**. Un identificador que no sirve
+   para comunicarse no tiene razón de existir.
+3. **El repartidor veía el del cliente.** `TableroScreen` y `ViajeActualScreen`
+   usaban el mismo `numeroOrden ?: id`, o sea el número *del cliente*, que
+   tampoco cuadra con el panel.
+
+Ahora:
+
+| Quién | Qué ve |
+|---|---|
+| Cliente | La **fecha**: `8 nov 2026, 18:16` |
+| Repartidor | El **`id` real**, el mismo que el admin |
+| Admin (Filament) | El **`id`** |
+
+La fecha es además como la gente se refiere a un pedido de verdad ("el de
+ayer por la tarde"), y `util/Fechas.kt` tiene para eso un formato aparte,
+`fechaComoTitulo()`, con el mes en letra: tiene que leerse como un **título**,
+no como un dato que haya que descifrar.
+
+> `numero_orden_cliente` **se queda en la base de datos** y se sigue
+> calculando, con su `lockForUpdate` contra la carrera (§17.3). Simplemente ha
+> dejado de mostrarse. Borrarlo exigiría una migración y perdería un dato que
+> el administrador podría querer más adelante; el coste de dejarlo es cero.
+
 ### 11.2 `SeguimientoPedidoScreen` — la pantalla más densa
 
 Cinco bloques: cabecera, QR, avisos de rechazo/cancelación, línea de tiempo de
@@ -2522,6 +2557,7 @@ que no tenerla.
 | El dialogo del escaner diciendo "Escanear otro" tras una entrega correcta (§13.4) | 9/11/2026 |
 | `admin.pedidos` publico con el nombre del cliente en el payload, y su callback de autorizacion pidiendo el modelo equivocado (§17.6) | 9/11/2026 |
 | El balance del repartidor, que solo se actualizaba arrastrando para refrescar (§17.6) | 9/11/2026 |
+| El "Pedido #N" del cliente: saltaba numeros y NO coincidia con el que ve el admin (§11.1) | 9/11/2026 |
 | El canal `repartidores` público -> `PrivateChannel` | 7/11/2026 |
 | `kotlinx-serialization-json` a la estable `1.12.0` | 7/11/2026 |
 | R8 activado en release (a nivel de build; ver §21.2) | 7/11/2026 |

@@ -38,7 +38,7 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.ui.components.color
 import ec.uleam.fcvt.agromarket.ui.components.etiqueta
 import ec.uleam.fcvt.agromarket.util.aDinero
-import ec.uleam.fcvt.agromarket.util.formatearFecha
+import ec.uleam.fcvt.agromarket.util.fechaComoTitulo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,15 +119,18 @@ private fun TarjetaPedido(pedido: PedidoDto, onClick: () -> Unit) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                // La FECHA encabeza la tarjeta, no un numero. El antiguo
+                // "Pedido #N" salia de numero_orden_cliente, que (a) saltaba
+                // numeros, porque es un max()+1 y al borrar un pedido ese
+                // numero no se reutiliza, y (b) NO coincide con el que ve el
+                // administrador en Filament, que muestra el id: un cliente que
+                // dijera "mi pedido #5" mandaba al admin al pedido de otra
+                // persona. La fecha no tiene huecos, no miente, y es como la
+                // gente se refiere a un pedido de verdad.
                 Text(
-                    text = "Pedido #${pedido.numeroOrden ?: pedido.id}",
+                    text = fechaComoTitulo(pedido.creadoEn),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = formatearFecha(pedido.creadoEn),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 

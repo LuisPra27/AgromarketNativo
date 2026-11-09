@@ -143,7 +143,7 @@ private fun DetalleViaje(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text("Viaje en curso", style = MaterialTheme.typography.labelLarge)
-                    Text("Pedido #${pedido.numeroOrden ?: pedido.id}")
+                    Text("Pedido #${pedido.id}")
                 }
                 Text(
                     text = pedido.total.aDinero(),

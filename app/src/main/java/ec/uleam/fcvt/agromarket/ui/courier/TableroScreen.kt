@@ -141,7 +141,7 @@ fun TableroScreen(
             title = { Text("Aceptar viaje") },
             text = {
                 Text(
-                    "Vas a entregar el pedido #${pedido.numeroOrden ?: pedido.id} " +
+                    "Vas a entregar el pedido #${pedido.id} " +
                             "de ${pedido.cliente?.nombreCompleto ?: "un cliente"}.\n\n" +
                             "Destino: ${pedido.puntoEncuentro ?: "sin punto de encuentro"}"
                 )
@@ -212,7 +212,7 @@ private fun ViajeEnCurso(pedido: PedidoDto, onIrAViajeActual: () -> Unit) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Pedido #${pedido.numeroOrden ?: pedido.id} · ${pedido.total.aDinero()}",
+                    text = "Pedido #${pedido.id} · ${pedido.total.aDinero()}",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Text(
@@ -249,7 +249,7 @@ private fun TarjetaViaje(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Pedido #${pedido.numeroOrden ?: pedido.id}",
+                    text = "Pedido #${pedido.id}",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )

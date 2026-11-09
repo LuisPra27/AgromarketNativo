@@ -51,6 +51,7 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.ui.components.color
 import ec.uleam.fcvt.agromarket.ui.components.etiqueta
 import ec.uleam.fcvt.agromarket.util.aDinero
+import ec.uleam.fcvt.agromarket.util.fechaComoTitulo
 import ec.uleam.fcvt.agromarket.util.generarQr
 import ec.uleam.fcvt.agromarket.util.INTERVALO_REFRESCO
 import kotlinx.coroutines.delay
@@ -194,7 +195,9 @@ private fun Cabecera(pedido: PedidoDto) {
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "Pedido #${pedido.numeroOrden ?: pedido.id}",
+                // Ver el comentario de MisPedidosScreen: el numero por
+                // cliente saltaba y no coincidia con el del admin.
+                text = fechaComoTitulo(pedido.creadoEn),
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(
