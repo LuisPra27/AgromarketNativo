@@ -40,6 +40,7 @@ los explica. Lo que falta para la entrega es la **fase 2** de `PRUEBAS.md`
 19. [Entorno de desarrollo](#19-entorno-de-desarrollo)
 20. [Mapa de archivos](#20-mapa-de-archivos)
 21. [Decisiones y deuda](#21-decisiones-y-deuda)
+22. [Escalabilidad: hasta dónde aguanta](#22-escalabilidad-hasta-dónde-aguanta)
 
 ---
 
@@ -2514,6 +2515,13 @@ a mitad de tesis** — pero que el coste sea alto no lo convierte en una decisi�
 de diseño. Está sin decidir, y la dirección es cuestión de gusto: hay que
 elegirla y aplicarla de una pasada.
 
+**Las imágenes de producto se vuelven a descargar cada vez.** La ruta
+`/archivos/{path}` responde con `Cache-Control: no-cache, private` y sin
+`ETag`, así que Coil no puede revalidar y baja el archivo entero en cada carga
+del catálogo. Además la ruta vive en `web.php`, con el grupo de middleware
+completo, así que **crea una sesión por imagen**. Esto no es deuda de
+escalabilidad: afecta ya, y más con datos móviles. Detalle y arreglo en §22.2.
+
 **El mapa del campus es provisional.** `assets/mapa_campus.webp` (3778×3191) es
 **lossy**, y para texto y líneas finas conviene lossless. Y lo importante: los
 pines guardados son **porcentajes de ESA imagen**. Si cambia el encuadre, los
@@ -2754,3 +2762,152 @@ impacto:
   rollback deja el archivo huérfano en `storage/app/public`.
 - `APP_URL=localhost:8000` hace que Filament solo funcione bien desde la PC;
   para administrar desde otro dispositivo hay que poner la IP.
+
+---
+
+## 22. Escalabilidad: hasta dónde aguanta
+
+Escrito el 9/11/2026, verificando cada punto contra el código y el servidor,
+no estimando.
+
+**La pregunta no es "¿escala?" sino "¿escala para qué?".** Este sistema
+digitaliza el canal de pedidos de **un emprendimiento universitario** que hoy
+opera por WhatsApp: decenas de pedidos al día, un puñado de repartidores, un
+administrador. Para eso está sobrado. Lo que sigue dice qué se rompe primero
+si eso cambia, y a partir de cuándo.
+
+Que las limitaciones estén identificadas es distinto de que no existan, y es
+lo que permite responder a la pregunta en una defensa.
+
+### 22.1 Lo que sí aguanta
+
+- **El modelo de datos y sus índices** (§17.10). Las consultas del API están
+  cubiertas y no hay ninguna que recorra tablas enteras por falta de índice.
+- **No hay N+1.** Todos los listados hacen eager loading explícito
+  (`with(['cliente', 'detalles.producto'])`), así que el número de consultas
+  no crece con el número de filas.
+- **El filtrado del catálogo es local** (§9.1): buscar y cambiar de categoría
+  no genera ni una petición.
+- **El token de acceso de FCM se cachea** una hora (`Cache::put`), así que no
+  se pide uno nuevo en cada notificación.
+- **El diseño del tiempo real.** Canales privados, uno por usuario más uno
+  para repartidores; cada evento llega solo a quien le incumbe.
+
+### 22.2 Lo que se rompe, por orden
+
+#### 1. El servidor web — es el de desarrollo
+
+```
+artisan serve --host=0.0.0.0 --port=8000 -e PHP_CLI_SERVER_WORKERS=4
+```
+
+`artisan serve` es **el servidor embebido de PHP**, pensado para desarrollo.
+Con `PHP_CLI_SERVER_WORKERS=4` atiende cuatro peticiones a la vez y las demás
+esperan. No tiene *keep-alive* decente, ni límites de petición, ni nada que se
+le parezca a producción.
+
+**Es lo primero que cae, y cae pronto**: una decena de usuarios concurrentes
+basta. Producción necesita **php-fpm + nginx**, que es otra imagen y otro
+`docker-compose`, no un ajuste de parámetros.
+
+#### 2. El polling multiplica la carga por el número de usuarios
+
+Tres pantallas preguntan cada `INTERVALO_REFRESCO` = **10 s** mientras están
+visibles: `SeguimientoPedidoScreen`, `TableroScreen` y `ViajeActualScreen`.
+
+| Usuarios con la pantalla abierta | Peticiones/min | Por segundo |
+|---|---|---|
+| 10 | 60 | 1 |
+| 100 | 600 | 10 |
+| 500 | 3.000 | **50** |
+
+Y no son peticiones baratas: `GET pedidos/{id}` carga el pedido con sus
+detalles y los productos de cada uno.
+
+> **Lo irónico es que la solución ya está construida.** Reverb funciona, los
+> canales privados están probados en celular, y desde el 9/11/2026 el balance
+> del repartidor se actualiza **por evento, sin preguntar nada** (§17.6). El
+> polling es deuda anterior a tener tiempo real. Sustituirlo es, sobre todo,
+> emitir los eventos que faltan y borrar tres bucles.
+
+#### 3. Ningún endpoint pagina
+
+Verificado: **no hay un solo `paginate()`** en el API.
+
+| Endpoint | Devuelve |
+|---|---|
+| `GET pedidos` | **Todos** los pedidos del cliente, con detalles y productos |
+| `GET repartidor/mis-viajes` | **Todos** los viajes entregados |
+| `GET repartidor/disponibles` | **Todos** los disponibles |
+| `GET productos` | El catálogo entero (esto sí es a propósito, §9.1) |
+
+El payload crece **sin límite** con la antigüedad del usuario: un cliente con
+300 pedidos se descarga los 300 cada vez que abre la pestaña. Una fila de
+`pedidos` ocupa ~1,8 KB en la base, y en JSON con sus detalles bastante más.
+
+#### 4. Las notificaciones se envían dentro de la petición
+
+`FcmPushService::enviar` **recorre los tokens en un bucle** y hace una llamada
+HTTP a Google por cada uno, de forma síncrona. HTTP v1 no admite varios
+destinatarios en una llamada, así que el bucle es inevitable; lo que no es
+inevitable es que ocurra **dentro de la petición del administrador**.
+
+Aprobar un pedido en Filament espera a Google. Con un destinatario son
+milisegundos; con un aviso a todos los repartidores, se nota.
+
+Lo correcto es una cola, y ahí está el nudo: `QUEUE_CONNECTION=database` pero
+**nadie ejecuta `queue:work`** (§17.6). Mientras no haya un worker, mandarlo a
+la cola sería peor: los avisos se acumularían sin enviarse.
+
+#### 5. Las imágenes pasan por PHP, y no se cachean
+
+`routes/web.php` sirve cada foto con
+`Storage::disk('public')->get($path)`, o sea **cargando el archivo entero en
+memoria de PHP** y devolviéndolo como cadena. Sin streaming, sin
+*range requests*, sin `ETag`.
+
+Y la respuesta real es esta:
+
+```
+Cache-Control: no-cache, private
+Set-Cookie: laravel-session=...
+```
+
+Dos problemas, **y el primero afecta hoy, no a futuro**:
+
+- **`no-cache` sin validador obliga a volver a descargar.** Coil usa su caché
+  por defecto y respeta la cabecera; como no hay `ETag` ni `Last-Modified`, no
+  puede revalidar: **se baja la imagen entera otra vez en cada carga del
+  catálogo**. En una WiFi no se nota; con datos móviles, sí.
+- **Crea una sesión por imagen**, porque la ruta está en `web.php` y le aplica
+  el grupo `web` completo (sesión y cookie CSRF). Cada foto escribe en la
+  tabla `sessions`.
+
+### 22.3 Qué costaría arreglarlo
+
+Por relación entre lo que gana y lo que cuesta:
+
+| Arreglo | Esfuerzo | Gana |
+|---|---|---|
+| **Cabeceras de caché en las imágenes** y sacar la ruta de `web` | **Bajo** | Mejora **hoy**: deja de rebajarse el catálogo entero |
+| **Paginar** los tres listados | Bajo | El payload deja de crecer sin límite |
+| **Quitar el polling** y emitir los eventos que faltan | Medio | Lo más grande, y la mitad ya está hecha |
+| **php-fpm + nginx** | Medio | Imprescindible para hospedar de verdad |
+| FCM a una cola **+ un worker** | Medio | Quita a Google de la ruta del administrador |
+| Imágenes por nginx o CDN | Bajo | Solo importa con tráfico real |
+
+### 22.4 Lo que NO hay que tocar todavía
+
+Para que la lista anterior no se lea como "hay que reescribirlo todo":
+
+- **PostgreSQL va sobrado.** `max_connections` es 100 y el cuello de botella
+  está muy por delante, en PHP.
+- **Reverb en un solo proceso** aguanta de sobra los usuarios de este
+  proyecto. Escalarlo a varios nodos exige Redis, y hoy no hace falta.
+- **No hace falta caché de aplicación** (Redis, etc.). Las consultas están
+  indexadas y los datos son pocos; meter caché añadiría invalidación, que es
+  un problema peor que el que resolvería.
+- **El catálogo completo al cliente es una decisión**, no un descuido (§9.1).
+  Deja de serlo cuando haya cientos de productos, y entonces lo que toca es
+  paginar **y** devolver el buscador al servidor, con `pg_trgm` o `tsvector`
+  porque busca por substring e ignorando tildes (§17.10).
