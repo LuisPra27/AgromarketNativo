@@ -107,14 +107,25 @@ servidor, que sí es propio.
 
 ### P6. ¿Por qué no está el pago con tarjeta?
 
-**Respuesta corta.** Es una decisión de alcance, no algo que faltara. El tutor
-lo quería fuera del mínimo viable y los dueños lo pedían; se dejó fuera con el
-hueco preparado: los estados en la base de datos existen y el flujo está
-documentado.
+**Respuesta corta.** Porque **no llegó a acordarse**. El pago con tarjeta se
+exploró en el prototipo, pero el tutor y los dueños del local no coincidieron
+en si entraba, así que **nunca formó parte del alcance comprometido**. Lo
+acordado es el pago por transferencia con comprobante, y eso es lo que está
+implementado y probado de punta a punta.
 
-**No digas "no me dio tiempo".** Di que se priorizó cerrar el ciclo completo
-—pedido, aprobación, entrega, incentivo— antes que añadir un segundo método de
-pago.
+**El matiz que lo cierra.** No es una funcionalidad a medias: es un requisito
+que no se cerró. El sistema quedó **preparado para cuando se cierre** —los
+estados existen en la base de datos y el lado del servidor está escrito—, pero
+no se implementó en el cliente porque implementar un requisito sin acordar es
+peor que no implementarlo.
+
+**No digas "está al final de la cola" ni "no me dio tiempo".** Las dos frases
+convierten una decisión en un retraso. Es un límite de alcance, y los límites
+de alcance se declaran, no se piden perdón por ellos.
+
+> Si preguntan por qué se dejó el hueco en vez de quitarlo entero: porque el
+> prototipo ya había creado pedidos con esos estados, y el cliente tiene que
+> poder leerlos sin romperse aunque nunca los genere.
 
 ### P7. ¿Por qué MVVM, Compose, Hilt?
 

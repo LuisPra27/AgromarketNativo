@@ -540,12 +540,21 @@ listo para reconstruir en cinco minutos.
 
 Las tres fases estan hechas. Lo que sigue **no es prueba, es trabajo**:
 
-1. **El canal `admin.pedidos`** sigue siendo publico y su payload lleva el
-   nombre del cliente (README, punto 0.b). Hay que cerrarlo **antes de
-   hospedar nada**.
-2. **Payphone**, al final de la cola por decision propia.
-3. **Probar el consentimiento con una cuenta de la ULEAM que nunca haya usado
+1. **Probar el consentimiento con una cuenta de la ULEAM que nunca haya usado
    la app** (README, punto 2). Las que ya entraron consintieron en su dia,
-   asi que no prueban nada.
+   asi que no prueban nada. Es lo unico con riesgo real todavia abierto.
+2. **Pulsar "Pagar balance" en Filament** con la Billetera abierta en el
+   telefono: el balance debe caer a cero y los viajes saltar a "Viajes
+   cobrados" solos. Es lo ultimo del flujo de incentivos que no se ha
+   ejercitado nunca, porque la tabla `liquidaciones` estaba vacia.
+3. Antes de **hospedar**, lo de ARQUITECTURA.md §22: php-fpm con nginx en
+   lugar del servidor de desarrollo, y quitar el sondeo.
+
+> **Payphone no esta en esta lista.** Esta **fuera de alcance** porque el tutor
+> y los duenos no llegaron a un acuerdo, no es una tarea pendiente. Ver
+> ARQUITECTURA.md §21.1.
+
+> El canal `admin.pedidos`, que aparecia aqui como pendiente, **se cerro el
+> 9/11/2026** (§17.6).
 
 Y para la demostracion, la fase 3.

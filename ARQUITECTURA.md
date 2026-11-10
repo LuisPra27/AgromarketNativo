@@ -2510,12 +2510,26 @@ pasa de `message.token` a `message.fid`). Deprecado no es removido, no hay fecha
 de apagado anunciada, y la documentación oficial de la migración va por detrás
 del SDK. **Revisar si Google anuncia fecha.**
 
-**Payphone fuera, con el hueco preparado.** Los estados `pendiente_pago` y
-`cancelado` existen en los enums y en la BD, el `PayphoneController` y sus dos
-servicios están en el backend, y el intent-filter de
-`agromarket://payphone-redirect` **no está registrado** a propósito: un deep
-link declarado es superficie de ataque mientras el flujo no exista. El tutor lo
-quiere fuera; los dueños lo piden. Va al final de la cola.
+**Payphone está fuera del alcance, no en cola.** La distinción importa: el
+pago con tarjeta se exploró en el prototipo, pero **el tutor y los dueños del
+local no llegaron a un acuerdo** sobre si entraba, así que nunca formó parte
+del alcance comprometido. Lo acordado —y lo implementado— es el pago por
+transferencia con comprobante.
+
+Se deja el hueco para el día que ese acuerdo se cierre: los estados
+`pendiente_pago` y `cancelado` existen en los enums y en la BD, y el lado del
+servidor está escrito (`PayphoneController` con `prepare`/`confirm`,
+`PayphoneWebController` y sus tres rutas puente). **En el cliente Android no
+hay ni una línea.**
+
+El hueco se deja y no se borra por un motivo concreto: el prototipo ya creó
+pedidos con esos estados, y el cliente tiene que poder leerlos sin romperse
+aunque nunca los genere.
+
+Y el intent-filter de `agromarket://payphone-redirect` **no está registrado**
+a propósito: un esquema propio que ninguna app reclama es secuestrable, porque
+cualquier aplicación del teléfono puede declararlo e interceptar el código de
+autorización.
 
 **El QR solo existe en delivery.** No es una limitación: en retiro nadie acepta
 el viaje, `repartidor_id` queda `null`, y `complete` exige que quien escanea sea

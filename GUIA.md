@@ -579,11 +579,13 @@ cada pantalla lo concatenaba a mano, y por eso el Checkout tiene un doble `$`.
 
 ## 5. Checkout, MisPedidos y Seguimiento — HECHO
 
-**Payphone: fuera del MVP, con el hueco preparado.** El tutor lo quiere fuera y los dueños lo piden,
-así que va al final de la cola. `EstadoPedido` incluye `pendiente_pago` y `cancelado` porque **existen
-en la base** (migración `add_payphone_a_pedidos`), y así los pedidos creados desde el Expo se leen
-bien durante la transición. El `intent-filter` de `agromarket://payphone-redirect` **no** se registra
-hasta que se implemente: es superficie de ataque.
+**Payphone: FUERA DEL ALCANCE, no en cola.** Se exploró en el prototipo, pero el tutor y los dueños
+**no llegaron a un acuerdo** sobre si entraba, así que nunca formó parte de lo comprometido. Lo
+acordado es el pago por transferencia con comprobante. `EstadoPedido` incluye `pendiente_pago` y
+`cancelado` porque **existen en la base** (migración `add_payphone_a_pedidos`) y el prototipo ya creó
+pedidos con esos estados: el cliente tiene que poder leerlos aunque nunca los genere. El
+`intent-filter` de `agromarket://payphone-redirect` **no** se registra mientras el flujo no exista:
+un esquema propio que ninguna app reclama es secuestrable.
 
 ### 5.1 - 5.2 DTOs y API — HECHO
 
