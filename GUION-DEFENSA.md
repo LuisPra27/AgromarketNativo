@@ -16,71 +16,71 @@ voz alta y el dato que la respalda por si insisten.
 
 ## 1. La premisa
 
-### P1. ¿Por qué un cliente Android nativo?
+### P1. ¿Qué es exactamente lo que presentas?
 
-**Respuesta corta.** Era el objetivo del trabajo desde el principio: construir
-el cliente móvil con el stack nativo de Android —Kotlin, Jetpack Compose,
-Hilt, MVVM— y demostrar el dominio de esa plataforma.
+**Respuesta corta.** Un cliente móvil Android nativo que digitaliza el canal
+de pedidos de un emprendimiento universitario que hoy funciona por WhatsApp,
+con su panel de administración y su backend. El ciclo completo: catálogo,
+pedido con comprobante de transferencia, validación, entrega verificada por
+código QR e incentivo al repartidor.
 
-**Si insisten en el "¿y por qué no multiplataforma?".** Porque la migración
-dio ventajas concretas y medibles en esta aplicación, no en abstracto:
+**Lo que lo delimita.** El objeto del trabajo es **el cliente Android**. El
+servidor ya existía y solo se tocó donde el cliente lo exigía.
+
+### P2. ¿Por qué nativo y no multiplataforma?
+
+**Respuesta corta.** Era el objetivo del trabajo: construir el cliente con el
+stack nativo —Kotlin, Jetpack Compose, Hilt, MVVM— y demostrar el dominio de
+esa plataforma.
+
+**Si insisten, el argumento no es ideológico sino medible.** Lo nativo dio
+ventajas concretas **en esta aplicación**:
 
 | Lo nativo permitió | Resultado |
 |---|---|
-| `WorkManager` | La cola del escáner reintenta **con la app cerrada**. El prototipo solo reintentaba al volver a abrir la pantalla |
-| ML Kit empaquetado | El escáner funciona **sin Play Services y sin internet** |
-| Cliente Pusher nativo | El tiempo real **funciona**; en el prototipo nunca llegó a funcionar |
-| Control del *build* | R8, firma propia, configuración de seguridad de red por variante |
+| `WorkManager` | La cola del escáner reintenta **con la aplicación cerrada**, no solo al abrir la pantalla |
+| ML Kit empaquetado | El escáner funciona **sin Play Services y sin internet**, que es lo normal en un campus |
+| Cliente Pusher nativo | Tiempo real con canales privados autorizados uno a uno |
+| Control del *build* | R8, firma propia y configuración de seguridad de red por variante |
 
-### P2. ¿Entonces para qué hiciste primero la versión en Expo?
+> **No menciones el prototipo si no preguntan.** No es un entregable de este
+> trabajo ni está documentado; es trabajo personal previo. Si sale el tema,
+> P3.
 
-**Esta es la pregunta importante, y la respuesta es simple: fue el
-prototipo.**
+### P3. ¿Habías hecho algo antes de esto?
 
-**Respuesta corta.** El Expo sirvió para validar el flujo de negocio con
-usuarios reales antes de invertir en la versión definitiva. Cuando empezó la
-migración, ya no había que adivinar qué tenía que hacer la aplicación: había
-una implementación funcionando de la que copiar **el comportamiento**, no el
-código.
+**Solo si lo preguntan.** Respuesta corta: sí, una versión exploratoria propia
+que sirvió para entender el flujo del negocio. No forma parte del trabajo ni
+se documentó; **lo que se presenta es la aplicación nativa**.
 
-**El dato que lo cierra.** La migración destapó **cinco defectos que el
-prototipo llevaba meses escondiendo**:
+**Si tiran del hilo**, el dato interesante es que construir la versión
+definitiva **sacó a la luz defectos que aquella exploración escondía**: el
+tiempo real escuchaba un nombre de evento que el servidor no emite, el código
+QR de los pedidos de retiro devolvía 403 siempre, y el punto del mapa se
+descuadraba al hacer zoom. Son hallazgos del trabajo presentado.
 
-- El tiempo real **nunca funcionó**: escuchaba un evento llamado
-  `pedido.listo`, y el que el servidor emite se llama
-  `pedido.listo_para_delivery`.
-- El QR de un pedido de **retiro** daba 403 siempre, porque nadie acepta el
-  viaje y el servidor exige que quien escanea sea el repartidor asignado.
-- El pin del mapa **se descuadraba al hacer zoom**, porque la transformación
-  no se dividía por la escala.
-- La cola del escáner solo reintentaba **al abrir la pantalla**.
-- El token de notificaciones se rechazaba en silencio y el error se tragaba
-  con un `console.warn`.
+> **No digas "me equivoqué".** Y no conviertas esto en el tema: una pregunta
+> de contexto no es una pregunta de fondo.
 
-> **No digas "me equivoqué empezando por Expo".** Invita a preguntar qué más.
-> Di que el prototipo cumplió su función —reducir el riesgo de requisitos— y
-> que la reescritura además encontró lo que escondía.
+### P4. ¿Y iOS?
 
-### P3. ¿Y iOS?
-
-**Respuesta corta.** Está fuera del alcance de este trabajo. Y si se aborda,
-es una aplicación aparte: el cliente Android es la implementación de
+**Respuesta corta.** Fuera del alcance. Si se aborda algún día es una
+aplicación aparte, y el cliente Android queda como implementación de
 referencia, con el comportamiento ya validado.
 
-**Si preguntan por qué Android primero.** Por tres motivos prácticos: la App
-Store revisa manualmente y es más estricta con permisos y librerías, exige
-cuenta de desarrollador de pago y un equipo Apple para compilar, y el público
+**Si preguntan por qué Android.** Por tres motivos prácticos: la App Store
+revisa manualmente y es más estricta con permisos y librerías, exige cuenta de
+desarrollador de pago y un equipo Apple para compilar, y el público
 objetivo —la comunidad universitaria— es mayoritariamente Android.
 
 > **Comprueba el dato del parque de dispositivos en Ecuador antes de citarlo.**
-> No lo des por sabido: si das un porcentaje, que sea de una fuente que puedas
-> nombrar.
+> Si das un porcentaje, que sea de una fuente que puedas nombrar.
 
 ---
 
 ## 2. Decisiones de arquitectura
 
-### P4. ¿Por qué el login es solo con Microsoft?
+### P5. ¿Por qué el login es solo con Microsoft?
 
 **Respuesta corta.** Porque toda la comunidad universitaria ya tiene cuenta
 institucional, y delegar la identidad en Azure limita la aplicación a gente de
@@ -92,7 +92,7 @@ correo y devuelve **403** si no es institucional. Y la comparación es del
 dominio completo, no un `str_ends_with`, que dejaría pasar
 `atacante@uleam.edu.ec.otrodominio.com`.
 
-### P5. ¿Por qué la aplicación está registrada en tu Azure personal y no en el de la universidad?
+### P6. ¿Por qué la aplicación está registrada en tu Azure personal y no en el de la universidad?
 
 **Respuesta corta.** Porque el emprendimiento **no tiene afiliación oficial**
 con la ULEAM, así que no hay acceso al directorio institucional. No hace falta:
@@ -104,28 +104,6 @@ consiente por sí mismo.
 los usuarios (el inquilino de la ULEAM, verificado contra el endpoint público
 de Microsoft). Y el control de que el correo sea institucional lo hace el
 servidor, que sí es propio.
-
-### P6. ¿Por qué no está el pago con tarjeta?
-
-**Respuesta corta.** Porque **no llegó a acordarse**. El pago con tarjeta se
-exploró en el prototipo, pero el tutor y los dueños del local no coincidieron
-en si entraba, así que **nunca formó parte del alcance comprometido**. Lo
-acordado es el pago por transferencia con comprobante, y eso es lo que está
-implementado y probado de punta a punta.
-
-**El matiz que lo cierra.** No es una funcionalidad a medias: es un requisito
-que no se cerró. El sistema quedó **preparado para cuando se cierre** —los
-estados existen en la base de datos y el lado del servidor está escrito—, pero
-no se implementó en el cliente porque implementar un requisito sin acordar es
-peor que no implementarlo.
-
-**No digas "está al final de la cola" ni "no me dio tiempo".** Las dos frases
-convierten una decisión en un retraso. Es un límite de alcance, y los límites
-de alcance se declaran, no se piden perdón por ellos.
-
-> Si preguntan por qué se dejó el hueco en vez de quitarlo entero: porque el
-> prototipo ya había creado pedidos con esos estados, y el cliente tiene que
-> poder leerlos sin romperse aunque nunca los genere.
 
 ### P7. ¿Por qué MVVM, Compose, Hilt?
 
@@ -259,8 +237,8 @@ aislados en dos archivos.
 ### P16. ¿Por qué el backend apenas cambió?
 
 **Respuesta corta.** Porque el objetivo era el cliente. El servidor solo
-cambió donde la migración lo exigía: el envío de notificaciones pasó de Expo
-Push a FCM, y se corrigieron los defectos que la migración destapó.
+cambió donde el cliente nuevo lo exigía: el envío de notificaciones pasó a
+FCM, y se corrigieron los defectos que el desarrollo destapó.
 
 ---
 

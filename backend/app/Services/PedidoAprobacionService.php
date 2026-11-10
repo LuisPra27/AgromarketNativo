@@ -13,7 +13,7 @@ class PedidoAprobacionService
     // Reduce el stock de cada producto del pedido y genera el código QR.
     // Lanza una excepción (sin tocar nada) si falta stock de algún producto.
     // Se usa tanto desde la aprobación manual en Filament (Caja/Validación)
-    // como desde la confirmación automática de un pago con Payphone.
+    // como desde cualquier otro camino que apruebe un pedido.
     public static function aprobar(Pedido $pedido): Pedido
     {
         DB::transaction(function () use ($pedido) {

@@ -125,8 +125,3 @@ Pendientes conocidos, ninguno bloquea el desarrollo pero muerden al final:
    el sitio correcto es la **carpeta** `app/src/release/keepRules/`; y dentro, la extensión tiene que
    ser **`.keep`**, no `.pro`. Para escribir reglas: activar sin ninguna, compilar, y leer el
    `app/build/outputs/mapping/release/missing_rules.txt` que genera AGP.
-
-4. **El deep link de Payphone no está registrado**, y así debe seguir mientras el pago con tarjeta
-   quede fuera del alcance. Un `intent-filter` para `agromarket://payphone-redirect` es superficie de
-   ataque: cualquier app del dispositivo podría lanzar ese enlace contra esta. Solo se añade el día
-   que se implemente el flujo.

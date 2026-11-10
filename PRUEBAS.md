@@ -550,10 +550,6 @@ Las tres fases estan hechas. Lo que sigue **no es prueba, es trabajo**:
 3. Antes de **hospedar**, lo de ARQUITECTURA.md §22: php-fpm con nginx en
    lugar del servidor de desarrollo, y quitar el sondeo.
 
-> **Payphone no esta en esta lista.** Esta **fuera de alcance** porque el tutor
-> y los duenos no llegaron a un acuerdo, no es una tarea pendiente. Ver
-> ARQUITECTURA.md §21.1.
-
 > El canal `admin.pedidos`, que aparecia aqui como pendiente, **se cerro el
 > 9/11/2026** (§17.6).
 

@@ -32,7 +32,7 @@ quedó arreglado.
 |---|---|
 | **Probando en un celular físico contra el backend real** | 10 |
 | Leyendo el código para documentarlo | 8 |
-| Comparando con el cliente Expo original | 5 |
+| Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 
 Solo **4 de 27** los habría encontrado el compilador. Los demás exigieron

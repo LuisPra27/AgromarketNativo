@@ -35,11 +35,6 @@ return [
         ],
     ],
 
-    'payphone' => [
-        'token' => env('PAYPHONE_TOKEN'),
-        'store_id' => env('PAYPHONE_STORE_ID'),
-    ],
-
     'fcm' => [
         // JSON de la cuenta de servicio de Firebase, en base64. Ver .env.
         // Va en base64 y no como archivo porque .env esta en .dockerignore

@@ -482,9 +482,9 @@ revienta la lista de pedidos**: cae en `DESCONOCIDO` y se muestra como "Estado
 no reconocido". Sin esto, añadir un estado en Laravel rompería la app ya
 instalada en los teléfonos.
 
-`PENDIENTE_PAGO` y `CANCELADO` existen porque están en la base de datos
-(migración `add_payphone_a_pedidos`), aunque Payphone esté fuera del MVP: así
-los pedidos creados desde el Expo se leen bien.
+> `pendiente_pago` y `cancelado` existen en la base de datos y por eso
+> están en el enum, aunque **ningún flujo del sistema los genera**. Si un
+> pedido antiguo los trae, la lista tiene que poder pintarlo igual.
 
 ### 5.3 Casi todo puede ser null
 
@@ -1850,7 +1850,6 @@ auth/logout · auth/me · auth/push-token · auth/postular-repartidor
 auth/completar-perfil · broadcasting/auth
 productos · categorias
 pedidos (GET, POST) · pedidos/{pedido}
-pedidos/payphone/prepare · pedidos/payphone/confirm
 repartidor/disponibles · repartidor/viaje-actual
 repartidor/{pedido}/accept · repartidor/{pedido}/complete
 repartidor/mis-liquidaciones
@@ -1937,8 +1936,7 @@ En una transacción: **baja el stock** de cada detalle y **genera el
 Luego emite `PedidoAprobado` y manda el push `pedido_aprobado`.
 
 Se llama desde **dos** sitios: la aprobación manual en Filament
-(`PedidoResource`) y la confirmación automática de un pago con Payphone
-(`PayphoneConfirmacionService`).
+(`PedidoResource`).
 
 **Esto es lo que hace aparecer el QR en la app del cliente**, sin que toque
 nada: su pantalla de seguimiento está preguntando cada 10 segundos.
@@ -1999,7 +1997,7 @@ Los **nueve** eventos de `app/Events/` implementan `ShouldBroadcastNow`
 
 | Evento | Lo dispara | Canales |
 |---|---|---|
-| `PedidoCreado` | `PedidoController::store`, `PayphoneController` | `admin.pedidos` |
+| `PedidoCreado` | `PedidoController::store` | `admin.pedidos` |
 | `PedidoAprobado` | `PedidoAprobacionService::aprobar` | `admin.pedidos` |
 | `PedidoRechazado` | `PedidoResource` (Filament) | `admin.pedidos` |
 | `PedidoListoParaDelivery` | `ProduccionResource` (Filament) | `admin.pedidos` **y `private-repartidores`** |
@@ -2167,7 +2165,7 @@ La separación `Usuario` / `User` es la que explica por qué el guard es
 El orden cuenta la historia del proyecto: tablas base → campos de repartidor →
 configuraciones y liquidaciones → `expo_push_token` → estado `cancelado` →
 `numero_orden_cliente` → `cedula`/`clave` nullable + `microsoft_id` (el cambio
-a login con Microsoft) → `telefono` → los dos de Payphone → el renombrado de
+a login con Microsoft) → `telefono` → el renombrado de
 `expo_push_token` a `fcm_token`, que cierra el paso por Expo → `liquidacion_id`
 en pedidos (§13.4) → los índices.
 
@@ -2510,27 +2508,6 @@ pasa de `message.token` a `message.fid`). Deprecado no es removido, no hay fecha
 de apagado anunciada, y la documentación oficial de la migración va por detrás
 del SDK. **Revisar si Google anuncia fecha.**
 
-**Payphone está fuera del alcance, no en cola.** La distinción importa: el
-pago con tarjeta se exploró en el prototipo, pero **el tutor y los dueños del
-local no llegaron a un acuerdo** sobre si entraba, así que nunca formó parte
-del alcance comprometido. Lo acordado —y lo implementado— es el pago por
-transferencia con comprobante.
-
-Se deja el hueco para el día que ese acuerdo se cierre: los estados
-`pendiente_pago` y `cancelado` existen en los enums y en la BD, y el lado del
-servidor está escrito (`PayphoneController` con `prepare`/`confirm`,
-`PayphoneWebController` y sus tres rutas puente). **En el cliente Android no
-hay ni una línea.**
-
-El hueco se deja y no se borra por un motivo concreto: el prototipo ya creó
-pedidos con esos estados, y el cliente tiene que poder leerlos sin romperse
-aunque nunca los genere.
-
-Y el intent-filter de `agromarket://payphone-redirect` **no está registrado**
-a propósito: un esquema propio que ninguna app reclama es secuestrable, porque
-cualquier aplicación del teléfono puede declararlo e interceptar el código de
-autorización.
-
 **El QR solo existe en delivery.** No es una limitación: en retiro nadie acepta
 el viaje, `repartidor_id` queda `null`, y `complete` exige que quien escanea sea
 el repartidor asignado. Un QR en retiro sería un código que devuelve 403 siempre.
@@ -2686,7 +2663,6 @@ Están en `README.md` con más detalle.
 | 1 | Validación de dominio en `auth/microsoft` | **Hecho** el 29/10/2026 |
 | 2 | Huella de firma del APK de entrega en Azure | **Pendiente** |
 | 3 | Reglas de R8 para release | **Hecho en el build**, sin verificar en ejecución (§21.2) |
-| 4 | No registrar el deep link de Payphone | Correcto hoy |
 
 El 2 es el que puede dejar la app inservible el día de la entrega: sin la
 huella, el login de Microsoft falla en el APK firmado aunque funcione en debug.
