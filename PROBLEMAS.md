@@ -15,7 +15,7 @@ quedó arreglado.
 
 ## Resumen
 
-**28 problemas corregidos.** Por tipo:
+**29 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
@@ -23,7 +23,7 @@ quedó arreglado.
 | Seguridad | 4 | Dos canales públicos con datos personales |
 | Corrección de datos | 4 | Carrera al numerar los pedidos |
 | Rendimiento | 5 | Ninguna clave foránea indexada |
-| Fiabilidad | 4 | Un Reverb caído perdía el pedido |
+| Fiabilidad | 5 | Un Reverb caído perdía el pedido |
 | Interfaz y coherencia | 7 | Un identificador de pedido que no coincidía con el del admin |
 
 **Cómo se encontraron**, que es lo que más dice de ellos:
@@ -31,11 +31,11 @@ quedó arreglado.
 | Cómo | Cuántos |
 |---|---|
 | **Probando en un celular físico contra el backend real** | 10 |
-| Leyendo el código para documentarlo **o para explicarlo** | 9 |
+| Leyendo el código para documentarlo **o para explicarlo** | 10 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 
-Solo **4 de 28** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 29** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -373,6 +373,35 @@ instalar. **Arreglo:** la tarea **falla** con un mensaje que dice qué añadir.
 
 Si el registro fallaba por falta de red, no se volvía a intentar hasta el
 siguiente arranque. **Arreglo:** WorkManager con `NetworkType.CONNECTED`.
+
+### 5.5 Un pedido fallido dejaba el comprobante tirado en el disco
+
+**Síntoma.** Ninguno visible. Nadie ve esos archivos: solo ocupan disco y
+aparecen en una copia de seguridad sin que nada los referencie.
+
+**Causa.** El orden. `store()` guarda el comprobante en disco **antes** de
+abrir la transacción, porque necesita la ruta para meterla en la fila. Si la
+transacción hace *rollback* —el caso real es **falta de stock**, que lanza una
+`ValidationException` desde dentro— la fila desaparece y el archivo se queda.
+
+**El detalle que importa**, y es el motivo de que el arreglo no sea mover una
+línea: meter la escritura **dentro** de la transacción no arregla nada.
+`DB::transaction` revierte **filas, no ficheros**. El sistema de archivos no es
+transaccional, así que la limpieza hay que escribirla.
+
+**Arreglo.** La transacción va envuelta en `try/catch (\Throwable)`: se borra el
+comprobante y **se vuelve a lanzar la excepción**. Lo segundo es tan importante
+como lo primero: solo se limpia la basura, el error sigue subiendo, porque el
+cliente tiene que enterarse de que su pedido no se creó.
+
+**Verificación**, en las dos direcciones, que es lo que de verdad cierra este
+arreglo —el riesgo al escribirlo era borrar el comprobante **también** cuando el
+pedido sí se crea, y entonces no habría justificante de pago de nada:
+
+| Caso | Respuesta | Pedido | Archivos en `comprobantes/` |
+|---|---|---|---|
+| 9999 unidades de un producto con stock 50 | 422 `"Solo quedan 50 de…"` | no se creó | 7 → **7** |
+| 1 unidad del mismo producto | 201 | creado | 7 → **8**, y el archivo está |
 
 ---
 

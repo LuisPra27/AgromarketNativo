@@ -1893,16 +1893,22 @@ completo** contra la lista. Con `str_ends_with` pasaría algo como
 | `complete` | Valida el QR, pasa a `entregado`, acredita el incentivo |
 | `disponibles` | `listo_para_delivery` + `delivery` + sin repartidor |
 | `viajeActual` | El viaje `en_camino` del repartidor, o `null` |
-| `misViajes` | **La app no lo usa** |
+| `misViajes` | Los pedidos **entregados** por ese repartidor, con su `liquidacion_id`: lo que parte la Billetera en dos listas (§13.4) |
 
-**`store`** calcula el total en el servidor (nunca confía en el cliente), valida
-el stock, suma `costo_delivery` si aplica, sube el comprobante a
+**`store`** exige cédula antes que nada (`PROBLEMAS.md` 2.4), calcula el total
+en el servidor (nunca confía en el cliente), valida el stock, suma
+`costo_delivery` si aplica, sube el comprobante a
 `storage/app/public/comprobantes`, y calcula `numero_orden_cliente` como
 `max(...) + 1` por cliente.
 
-> **Ojo:** si falta stock lanza una `\Exception` genérica, así que llega como
-> **500**, no como 422. `mensajeApi` igual muestra el motivo, pero el código
-> HTTP es incorrecto.
+> **El orden importa y no es el intuitivo.** El comprobante se escribe en
+> **disco antes** de abrir la transacción, porque la ruta tiene que entrar en la
+> fila. Si la transacción hace *rollback* —falta de stock, que lanza una
+> `ValidationException` desde dentro y sale como **422**— la fila desaparece y el
+> archivo se queda. Mover la escritura **dentro** de la transacción no arregla
+> nada: `DB::transaction` revierte **filas, no ficheros**. De ahí el
+> `try/catch (\Throwable)` que borra el comprobante y **vuelve a lanzar**
+> (`PROBLEMAS.md` 5.5).
 
 **`accept`** es la parte mejor escrita del backend. Cuatro validaciones previas
 y luego una transacción con **`lockForUpdate()`** y doble comprobación dentro:
@@ -2634,6 +2640,9 @@ que no tenerla.
 | El balance del repartidor, que solo se actualizaba arrastrando para refrescar (§17.6) | 9/11/2026 |
 | El "Pedido #N" del cliente: saltaba numeros y NO coincidia con el que ve el admin (§11.1) | 9/11/2026 |
 | Ninguna clave foranea indexada: en PostgreSQL no se crean solas (§17.10) | 9/11/2026 |
+| Se podian crear pedidos **sin cedula** con un POST directo: la garantia de `PerfilIncompleto` era solo del cliente (`PROBLEMAS.md` 2.4) | 10/11/2026 |
+| `PedidoRechazado` emitiendo con `emitir()` en vez de `emitirAOtros()` en un canal donde el propio admin esta suscrito | 10/11/2026 |
+| Un pedido fallido dejaba el **comprobante tirado en el disco**: `DB::transaction` revierte filas, no ficheros (`PROBLEMAS.md` 5.5) | 15/11/2026 |
 | El canal `repartidores` público -> `PrivateChannel` | 7/11/2026 |
 | `kotlinx-serialization-json` a la estable `1.12.0` | 7/11/2026 |
 | R8 activado en release (a nivel de build; ver §21.2) | 7/11/2026 |
@@ -2768,7 +2777,7 @@ las tres son opcionales: nada de lo documentado las exige.
 | **Mostrar el QR sin internet** | Caché en `SeguimientoPedidoViewModel` | A favor: el QR es un dato que ya no cambia, y el cliente puede no tener datos en el punto de entrega. Hoy sin red la pantalla no lo puede dibujar. Es robustez de una regla ya documentada, no función nueva |
 | ~~**Historial de viajes en la Billetera**~~ | — | **Hecho el 9/11/2026** (§13.4). El endpoint se recupero de git: borrarlo el 7/11 por "codigo muerto" fue un error de lectura, porque *nadie lo llamaba* significaba "la pantalla nunca se hizo", no "no hace falta" |
 
-Hay además cuatro cosas menores anotadas y **no arregladas**, todas de bajo
+Hay además tres cosas menores anotadas y **no arregladas**, todas de bajo
 impacto:
 
 - Un código con forma `12:34` pasa el filtro local del escáner y provoca una
@@ -2776,8 +2785,6 @@ impacto:
   red", y el usuario cree que se registró algo que el servidor va a rechazar.
 - Los mensajes de validación 422 de Laravel llegan **en inglés** y
   `mensajeApi` los muestra tal cual en la UI.
-- El comprobante se guarda en disco **antes** de la transacción, así que un
-  rollback deja el archivo huérfano en `storage/app/public`.
 - `APP_URL=localhost:8000` hace que Filament solo funcione bien desde la PC;
   para administrar desde otro dispositivo hay que poner la IP.
 

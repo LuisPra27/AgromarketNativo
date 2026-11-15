@@ -67,83 +67,98 @@ class PedidoController extends Controller
             'pin_y'                => 'required_if:metodo_entrega,delivery|numeric|between:0,100',
         ]);
 
-        // Subir comprobante
+        // Subir comprobante. OJO AL ORDEN: esto escribe en DISCO y la
+        // transaccion viene despues, asi que un rollback (el caso real es
+        // falta de stock) borraria la fila pero NO el archivo, que se
+        // quedaria para siempre sin que nadie lo referencie.
+        //
+        // Meter la escritura DENTRO de la transaccion no arreglaria nada:
+        // DB::transaction revierte filas, no ficheros. El sistema de
+        // archivos no es transaccional, asi que hay que limpiar a mano.
         $path = $request->file('comprobante')->store('comprobantes', 'public');
 
-        $pedido = DB::transaction(function () use ($request, $path) {
-            // Se bloquea la fila del cliente ANTES de calcular su número de
-            // orden. numero_orden_cliente sale de un max()+1, así que dos
-            // pedidos simultáneos del mismo cliente leerían el mismo máximo y
-            // se llevarían el mismo número. No se puede bloquear con
-            // lockForUpdate sobre el propio max(): PostgreSQL no admite
-            // FOR UPDATE junto a una función de agregado. Bloquear al cliente
-            // serializa solo sus pedidos y no estorba a los demás.
-            Usuario::where('id', $request->user()->id)->lockForUpdate()->first();
+        try {
+            $pedido = DB::transaction(function () use ($request, $path) {
+                // Se bloquea la fila del cliente ANTES de calcular su número de
+                // orden. numero_orden_cliente sale de un max()+1, así que dos
+                // pedidos simultáneos del mismo cliente leerían el mismo máximo y
+                // se llevarían el mismo número. No se puede bloquear con
+                // lockForUpdate sobre el propio max(): PostgreSQL no admite
+                // FOR UPDATE junto a una función de agregado. Bloquear al cliente
+                // serializa solo sus pedidos y no estorba a los demás.
+                Usuario::where('id', $request->user()->id)->lockForUpdate()->first();
 
-            // Calcular total
-            $total = 0;
-            $items = [];
+                // Calcular total
+                $total = 0;
+                $items = [];
 
-            foreach ($request->items as $indice => $item) {
-                $producto = Producto::findOrFail($item['producto_id']);
+                foreach ($request->items as $indice => $item) {
+                    $producto = Producto::findOrFail($item['producto_id']);
 
-                if ($producto->stock < $item['cantidad']) {
-                    // ValidationException y no \Exception: con la excepción
-                    // genérica esto salía como 500, o sea "el servidor falló",
-                    // cuando lo que pasó es que el cliente pidió más de lo que
-                    // hay. El 422 además viaja con la forma que el móvil ya
-                    // entiende ({message, errors:{campo:[msgs]}}), y la clave
-                    // dice QUÉ ítem del carrito sobra.
-                    throw ValidationException::withMessages([
-                        "items.{$indice}.cantidad" => "Solo quedan {$producto->stock} de {$producto->nombre}.",
+                    if ($producto->stock < $item['cantidad']) {
+                        // ValidationException y no \Exception: con la excepción
+                        // genérica esto salía como 500, o sea "el servidor falló",
+                        // cuando lo que pasó es que el cliente pidió más de lo que
+                        // hay. El 422 además viaja con la forma que el móvil ya
+                        // entiende ({message, errors:{campo:[msgs]}}), y la clave
+                        // dice QUÉ ítem del carrito sobra.
+                        throw ValidationException::withMessages([
+                            "items.{$indice}.cantidad" => "Solo quedan {$producto->stock} de {$producto->nombre}.",
+                        ]);
+                    }
+
+                    $subtotal = $producto->precio * $item['cantidad'];
+                    $total += $subtotal;
+
+                    $items[] = [
+                        'producto'         => $producto,
+                        'cantidad'         => $item['cantidad'],
+                        'precio_unitario'  => $producto->precio,
+                        'subtotal'         => $subtotal,
+                    ];
+                }
+
+                // Agregar costo de delivery si aplica
+                if ($request->metodo_entrega === 'delivery') {
+                    $costoDelivery = (float) \App\Models\Configuracion::get('costo_delivery', 0.30);
+                    $total += $costoDelivery;
+                }
+
+                // Crear pedido
+                $pedido = Pedido::create([
+                    'cliente_id'           => $request->user()->id,
+                    'total'                => $total,
+                    'metodo_entrega'       => $request->metodo_entrega,
+                    'estado'               => 'pendiente_validacion',
+                    'comprobante_pago_url' => $path,
+                    'punto_encuentro'      => $request->punto_encuentro,
+                    'pin_x'                => $request->pin_x,
+                    'pin_y'                => $request->pin_y,
+                    'numero_orden_cliente' => Pedido::where('cliente_id', $request->user()->id)->max('numero_orden_cliente') + 1,
+                ]);
+
+                // Crear detalles
+                foreach ($items as $item) {
+                    $pedido->detalles()->create([
+                        'producto_id'     => $item['producto']->id,
+                        'cantidad'        => $item['cantidad'],
+                        'precio_unitario' => $item['precio_unitario'],
+                        'subtotal'        => $item['subtotal'],
                     ]);
                 }
 
-                $subtotal = $producto->precio * $item['cantidad'];
-                $total += $subtotal;
+                // Disparar evento para badges admin en tiempo real
+                Eventos::emitir(new PedidoCreado($pedido));
 
-                $items[] = [
-                    'producto'         => $producto,
-                    'cantidad'         => $item['cantidad'],
-                    'precio_unitario'  => $producto->precio,
-                    'subtotal'         => $subtotal,
-                ];
-            }
+                return $pedido;
+            });
+        } catch (\Throwable $e) {
+            // Solo se limpia la basura: el error sigue subiendo, porque el
+            // cliente tiene que enterarse de que su pedido no se creo.
+            Storage::disk('public')->delete($path);
 
-            // Agregar costo de delivery si aplica
-            if ($request->metodo_entrega === 'delivery') {
-                $costoDelivery = (float) \App\Models\Configuracion::get('costo_delivery', 0.30);
-                $total += $costoDelivery;
-            }
-
-            // Crear pedido
-            $pedido = Pedido::create([
-                'cliente_id'           => $request->user()->id,
-                'total'                => $total,
-                'metodo_entrega'       => $request->metodo_entrega,
-                'estado'               => 'pendiente_validacion',
-                'comprobante_pago_url' => $path,
-                'punto_encuentro'      => $request->punto_encuentro,
-                'pin_x'                => $request->pin_x,
-                'pin_y'                => $request->pin_y,
-                'numero_orden_cliente' => Pedido::where('cliente_id', $request->user()->id)->max('numero_orden_cliente') + 1,
-            ]);
-
-            // Crear detalles
-            foreach ($items as $item) {
-                $pedido->detalles()->create([
-                    'producto_id'     => $item['producto']->id,
-                    'cantidad'        => $item['cantidad'],
-                    'precio_unitario' => $item['precio_unitario'],
-                    'subtotal'        => $item['subtotal'],
-                ]);
-            }
-
-            // Disparar evento para badges admin en tiempo real
-            Eventos::emitir(new PedidoCreado($pedido));
-
-            return $pedido;
-        });
+            throw $e;
+        }
 
         return response()->json([
             'message' => 'Pedido creado correctamente.',
