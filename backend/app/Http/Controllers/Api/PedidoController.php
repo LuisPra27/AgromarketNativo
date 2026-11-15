@@ -33,6 +33,25 @@ class PedidoController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        // Un usuario que entro con Microsoft puede tener cedula null: Graph
+        // solo nos da nombre, correo e id, asi que la cedula se pide despues
+        // en completar-perfil. Mientras falte, la app lo retiene en el estado
+        // PerfilIncompleto y el NavHost del cliente ni se construye, o sea que
+        // por la interfaz es imposible llegar aqui.
+        //
+        // Se comprueba igual porque eso es una garantia del CLIENTE, y el
+        // cliente no es confiable: con el token de Sanctum ya emitido, un
+        // POST directo crearia el pedido y el administrador se quedaria con
+        // una venta que no puede atribuir a nadie.
+        //
+        // Va ANTES del validate a proposito: mas abajo el comprobante se
+        // guarda en disco, y rechazar despues dejaria el archivo huerfano.
+        if (! $request->user()->cedula) {
+            return response()->json([
+                'message' => 'Completa tu perfil antes de hacer un pedido.',
+            ], 403);
+        }
+
         $request->validate([
             'metodo_entrega'       => 'required|in:retiro,delivery',
             'items'                => 'required|array|min:1',

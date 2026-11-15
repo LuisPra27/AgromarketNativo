@@ -156,8 +156,17 @@ class PedidoResource extends Resource
                     ->action(function (Pedido $record) {
                         $record->update(['estado' => 'rechazado']);
 
-                        // Disparar evento para badges admin en tiempo real
-                        Eventos::emitir(new PedidoRechazado($record->fresh()));
+                        // Disparar evento para badges admin en tiempo real.
+                        //
+                        // emitirAOtros y no emitir: este evento va a
+                        // admin.pedidos, donde el navegador del propio admin
+                        // esta suscrito, y acaba de pulsar el boton, asi que
+                        // no necesita que se lo cuenten. Sin toOthers su
+                        // pantalla se recargaria por su propia accion.
+                        // Los eventos que solo van a usuario.{id} no necesitan
+                        // esto: el admin no esta suscrito a ese canal, asi que
+                        // ahi toOthers no excluiria a nadie.
+                        Eventos::emitirAOtros(new PedidoRechazado($record->fresh()));
 
                         Notification::make()->title('Pedido rechazado')->warning()->send();
                     }),

@@ -15,12 +15,12 @@ quedó arreglado.
 
 ## Resumen
 
-**27 problemas corregidos.** Por tipo:
+**28 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
 | Bloqueantes | 4 | El modo repartidor entero era inservible |
-| Seguridad | 3 | Dos canales públicos con datos personales |
+| Seguridad | 4 | Dos canales públicos con datos personales |
 | Corrección de datos | 4 | Carrera al numerar los pedidos |
 | Rendimiento | 5 | Ninguna clave foránea indexada |
 | Fiabilidad | 4 | Un Reverb caído perdía el pedido |
@@ -31,11 +31,11 @@ quedó arreglado.
 | Cómo | Cuántos |
 |---|---|
 | **Probando en un celular físico contra el backend real** | 10 |
-| Leyendo el código para documentarlo | 8 |
+| Leyendo el código para documentarlo **o para explicarlo** | 9 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 
-Solo **4 de 27** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 28** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -177,6 +177,39 @@ justamente la información que busca quien prueba. Además llenaba el log.
 
 **Arreglo.** Capturarla y responder el mismo 404 que cualquier archivo
 inexistente, más una segunda comprobación con `realpath` contra la raíz.
+
+---
+
+### 2.4 Se podían crear pedidos sin haber completado el perfil
+
+**Qué se veía.** Nada, por la interfaz. El cliente lo hace **imposible**: un
+usuario sin cédula se queda en el estado `PerfilIncompleto` y el `NavHost` del
+cliente **ni se construye**, así que no hay Catálogo al que volver con Atrás ni
+ruta que adivinar.
+
+**Por qué pasaba.** Esa garantía era **solo del cliente**. `cedula` es
+`nullable` en la base de datos desde que se añadió el login con Microsoft —Graph
+solo devuelve nombre, correo e `id`, así que la cédula se pide después— y
+`PedidoController::store` no la miraba. Con el token de Sanctum ya emitido, un
+`POST /api/pedidos` directo creaba el pedido.
+
+**Por qué no se había detectado.** Porque por la aplicación no se puede llegar
+ahí, y la máquina de estados se diseñó precisamente para eso. El hueco solo se
+ve preguntando *"¿y si alguien no usa mi aplicación?"*, que es la pregunta que
+ya se había aplicado al login y no a esta regla.
+
+**Qué tan grave era.** Poco: quien lo hiciera está autenticado y es de la
+ULEAM. El daño es un pedido que el administrador no puede atribuir a nadie, y
+exige saltarse la interfaz a propósito. Pero contradecía una regla propia del
+proyecto: *si el servidor puede verificar una restricción, debe hacerla*.
+
+**Arreglo.** Un 403 al principio de `store()`, **antes del `validate`**: más
+abajo el comprobante se guarda en disco, y rechazar después dejaría el archivo
+huérfano.
+
+**Verificación.** Con dos tokens reales contra el backend: usuario sin cédula →
+403 `"Completa tu perfil antes de hacer un pedido."`; usuario con cédula → 422
+de validación normal, o sea que no estorba a quien sí puede pedir.
 
 ---
 
