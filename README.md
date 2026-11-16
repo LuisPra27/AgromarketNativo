@@ -41,16 +41,29 @@ de `app/build.gradle.kts`.
 
 ## Documentación del proyecto
 
-- `CLAUDE.md` — contexto, convenciones, decisiones y estado del avance.
-- `GUIA.md` — los pasos de la migración por áreas, con las trampas de cada uno.
-- `GUION-DEFENSA.md` — las 16 preguntas probables de la defensa, con la respuesta corta y
-  el dato que la respalda.
-- `PROBLEMAS.md` — los 29 defectos encontrados y resueltos, con su causa, por que no se
-  detectaron antes y como se verifico el arreglo. Escrito para presentarse.
-- `PRUEBAS.md` — las pruebas: fases 0 (backend) y 1 (celular físico, 13/13) hechas el 8/11/2026 y escritas en pasado para repetirlas; queda la fase 2, el APK firmado
-  firmado, en el orden en que hay que hacerlo.
-- `ARQUITECTURA.md` — cómo funciona el código hoy: qué hace cada pieza, quién la
-  llama y por qué está escrita así. Para retomar el proyecto sin releerlo entero.
+En la raíz se quedan solo dos: `CLAUDE.MD`, que es el contexto, las convenciones, las
+decisiones y el estado del avance, y este `README.md`. El resto vive en
+[`documentacion/`](documentacion/).
+
+- [`documentacion/ARQUITECTURA.md`](documentacion/ARQUITECTURA.md) — cómo funciona el
+  código hoy: qué hace cada pieza, quién la llama y por qué está escrita así. Para
+  retomar el proyecto sin releerlo entero.
+- [`documentacion/PROBLEMAS.md`](documentacion/PROBLEMAS.md) — los 29 defectos
+  encontrados y resueltos, con su causa, por qué no se detectaron antes y cómo se
+  verificó el arreglo. Escrito para presentarse.
+- [`documentacion/PRUEBAS.md`](documentacion/PRUEBAS.md) — las pruebas. Las fases 0
+  (backend), 1 (celular físico, 13/13) y 2 (APK firmado, con R8 probado en ejecución)
+  están hechas y escritas en pasado para poder repetirlas.
+- [`documentacion/GUION-DEFENSA.md`](documentacion/GUION-DEFENSA.md) — las 16 preguntas
+  probables de la defensa, con la respuesta corta y el dato que la respalda.
+- [`documentacion/GUIA.md`](documentacion/GUIA.md) — los pasos de la migración por áreas,
+  con las trampas de cada uno.
+- [`documentacion/APUNTES-FCM-REVERB-AUTH.md`](documentacion/APUNTES-FCM-REVERB-AUTH.md) —
+  repaso de FCM, Reverb, los dos tokens y los cuatro estados de sesión, en formato
+  «lo que dije / la versión precisa / el dato que lo ancla».
+
+Dentro de esos documentos las referencias cruzadas van por nombre (`ARQUITECTURA.md §21.3`)
+y no por ruta, porque todos están en la misma carpeta.
 
 ## Seguridad a verificar antes de la entrega
 
