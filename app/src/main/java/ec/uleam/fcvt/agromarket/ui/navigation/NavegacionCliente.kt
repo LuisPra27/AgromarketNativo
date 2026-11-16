@@ -1,5 +1,6 @@
 package ec.uleam.fcvt.agromarket.ui.navigation
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import ec.uleam.fcvt.agromarket.ui.theme.coloresCabeceraCliente
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -102,6 +104,13 @@ fun NavegacionCliente(
     val cantidadCarrito by carritoViewModel.cantidadTotal.collectAsStateWithLifecycle()
 
     Scaffold(
+        // Cero a proposito: las barras del sistema las absorben la
+        // cabecera (que se dibuja bajo la de estado) y la NavigationBar
+        // (bajo la de gestos). Con el valor por defecto se reservarian
+        // ADEMAS aqui, y en Checkout y Seguimiento, que no llevan
+        // cabecera de pestania, la suya propia quedaria empujada hacia
+        // abajo con la barra de estado en blanco por encima.
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             // Solo en las pestanias. Checkout y Seguimiento ya tienen la
             // suya, asi que anadir otra encima daria dos cabeceras apiladas.
@@ -109,7 +118,10 @@ fun NavegacionCliente(
             // cliente no: las cuatro pantallas empezaban sin nada arriba y
             // parecian a medio hacer.
             pestaniaActual?.let { pestania ->
-                CenterAlignedTopAppBar(title = { Text(pestania.etiqueta) })
+                CenterAlignedTopAppBar(
+                    title = { Text(pestania.etiqueta) },
+                    colors = coloresCabeceraCliente()
+                )
             }
         },
         bottomBar = {

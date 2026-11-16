@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -75,7 +76,12 @@ fun TableroScreen(
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // Scaffold ANIDADO dentro del de la navegacion, que ya
+        // reserva el hueco de las barras del sistema. Sin esto lo
+        // reserva otra vez y el hueco sale DOBLE: una banda vacia
+        // entre la cabecera y el contenido.
+        contentWindowInsets = WindowInsets(0)
     ) { relleno ->
         PullToRefreshBox(
             isRefreshing = estado.refrescando,

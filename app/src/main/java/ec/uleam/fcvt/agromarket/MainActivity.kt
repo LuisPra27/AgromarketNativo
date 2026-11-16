@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -25,7 +26,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.core.util.Consumer
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -61,6 +64,10 @@ class MainActivity : ComponentActivity() {
 private fun Raiz(viewModel: SesionViewModel = hiltViewModel()) {
 
     val estado by viewModel.estado.collectAsStateWithLifecycle()
+
+    // Con sesion activa SIEMPRE hay una cabecera de marca arriba (verde en
+    // cliente, naranja en repartidor); fuera de ella el fondo es blanco.
+    IconosDeBarraDeEstadoClaros(estado is EstadoSesion.Activa)
 
     when (val actual = estado) {
         EstadoSesion.Cargando -> PantallaCargando()
@@ -150,5 +157,32 @@ private fun PantallaCargando() {
         ) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
+    }
+}
+
+/**
+ * El color de los iconos de la barra de estado (hora, bateria, cobertura) no
+ * lo decide Compose, lo decide la VENTANA, asi que no basta con pintar la
+ * cabecera.
+ *
+ * Con enableEdgeToEdge la cabecera se dibuja DEBAJO de la barra de estado, de
+ * modo que esos iconos quedan sobre el verde de marca (#1A5C1A, oscuro) y
+ * tienen que ser claros. Y por defecto enableEdgeToEdge los deja siguiendo el
+ * modo claro/oscuro del SISTEMA, que no sabe nada de nuestro tema: la app es
+ * solo claro, asi que en un telefono en modo claro saldrian iconos negros
+ * sobre verde oscuro y casi no se leerian.
+ *
+ * OJO con el nombre invertido de la propiedad: isAppearanceLightStatusBars se
+ * refiere al FONDO, no a los iconos, asi que para iconos claros vale false.
+ */
+@Composable
+private fun IconosDeBarraDeEstadoClaros(claros: Boolean) {
+    val vista = LocalView.current
+    if (vista.isInEditMode) return
+    val ventana = LocalActivity.current?.window ?: return
+
+    SideEffect {
+        WindowCompat.getInsetsController(ventana, vista)
+            .isAppearanceLightStatusBars = !claros
     }
 }

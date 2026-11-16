@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ec.uleam.fcvt.agromarket.ui.theme.coloresCabeceraCliente
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -84,10 +86,16 @@ fun CheckoutScreen(
                     IconButton(onClick = onAtras) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
                     }
-                }
+                },
+                colors = coloresCabeceraCliente()
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // Scaffold ANIDADO dentro del de la navegacion, que ya
+        // reserva el hueco de las barras del sistema. Sin esto lo
+        // reserva otra vez y el hueco sale DOBLE: una banda vacia
+        // entre la cabecera y el contenido.
+        contentWindowInsets = WindowInsets(0)
     ) { relleno ->
         Column(
             modifier = Modifier

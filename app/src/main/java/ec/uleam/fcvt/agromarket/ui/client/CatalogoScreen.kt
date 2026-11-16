@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -68,7 +69,12 @@ fun CatalogoScreen(viewModel: CatalogoViewModel = hiltViewModel()) {
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        // Este Scaffold esta DENTRO del de NavegacionCliente y solo existe
+        // para el snackbar. Sin esto reserva POR SU CUENTA el hueco de la
+        // barra de estado, que la cabecera verde de fuera ya esta ocupando,
+        // y el hueco sale dos veces: una banda vacia bajo la cabecera.
+        contentWindowInsets = WindowInsets(0)
     ) { relleno ->
         Column(modifier = Modifier.padding(relleno)) {
 

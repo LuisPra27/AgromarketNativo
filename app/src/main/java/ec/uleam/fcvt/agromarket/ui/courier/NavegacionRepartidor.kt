@@ -1,5 +1,6 @@
 package ec.uleam.fcvt.agromarket.ui.courier
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -9,16 +10,15 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import ec.uleam.fcvt.agromarket.ui.theme.coloresCabeceraRepartidor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.res.painterResource
@@ -91,6 +91,13 @@ fun NavegacionRepartidor(
         ?: "Modo repartidor"
 
     Scaffold(
+        // Cero a proposito: las barras del sistema las absorben la
+        // cabecera (que se dibuja bajo la de estado) y la NavigationBar
+        // (bajo la de gestos). Con el valor por defecto se reservarian
+        // ADEMAS aqui, y en Checkout y Seguimiento, que no llevan
+        // cabecera de pestania, la suya propia quedaria empujada hacia
+        // abajo con la barra de estado en blanco por encima.
+        contentWindowInsets = WindowInsets(0),
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text(tituloActual) },
@@ -103,11 +110,7 @@ fun NavegacionRepartidor(
                     }
                 },
                 // Naranja: la señal visual de que estás en el otro modo.
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.secondary,
-                    titleContentColor = MaterialTheme.colorScheme.onSecondary,
-                    navigationIconContentColor = MaterialTheme.colorScheme.onSecondary
-                )
+                colors = coloresCabeceraRepartidor()
             )
         },
         bottomBar = {
