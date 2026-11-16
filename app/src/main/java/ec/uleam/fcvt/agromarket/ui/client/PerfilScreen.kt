@@ -337,7 +337,12 @@ private fun Seccion(titulo: String, contenido: @Composable () -> Unit) {
 private fun Dato(etiqueta: String, valor: String, destacado: Boolean = false) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        // spacedBy y NO SpaceBetween: SpaceBetween solo separa lo que SOBRA,
+        // asi que con un valor largo (la facultad ocupa dos lineas) no sobra
+        // nada y etiqueta y valor acaban pegados, sin un solo pixel entre
+        // ellos. Aqui el hueco es fijo y el valor se queda con el resto.
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = etiqueta,
@@ -346,6 +351,11 @@ private fun Dato(etiqueta: String, valor: String, destacado: Boolean = false) {
         )
         Text(
             text = valor,
+            // weight(1f) + End: ocupa el ancho restante y se alinea a la
+            // derecha, asi que al partirse en dos lineas lo hace DENTRO de su
+            // columna en vez de empujar a la etiqueta.
+            modifier = Modifier.weight(1f),
+            textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (destacado) FontWeight.Bold else FontWeight.Normal,
             color = if (destacado) MaterialTheme.colorScheme.primary
