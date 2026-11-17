@@ -11,6 +11,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -62,6 +71,13 @@ fun ViajeActualScreen(
         estado.error?.let {
             snackbarHostState.showSnackbar(it)
             viewModel.limpiarError()
+        }
+    }
+
+    LaunchedEffect(estado.aviso) {
+        estado.aviso?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.limpiarAviso()
         }
     }
 
@@ -110,7 +126,10 @@ fun ViajeActualScreen(
                 else -> DetalleViaje(
                     pedido = pedido,
                     incentivo = estado.incentivo,
-                    onIrAEscanear = onIrAEscanear
+                    devolucionPendiente = estado.devolucionPendiente,
+                    enviandoSolicitud = estado.enviandoSolicitud,
+                    onIrAEscanear = onIrAEscanear,
+                    onSolicitarCancelacion = viewModel::solicitarCancelacion
                 )
             }
         }
@@ -121,8 +140,14 @@ fun ViajeActualScreen(
 private fun DetalleViaje(
     pedido: PedidoDto,
     incentivo: BigDecimal?,
-    onIrAEscanear: () -> Unit
+    devolucionPendiente: Boolean,
+    enviandoSolicitud: Boolean,
+    onIrAEscanear: () -> Unit,
+    onSolicitarCancelacion: (String) -> Unit
 ) {
+    var pidiendoDevolucion by rememberSaveable { mutableStateOf(false) }
+    var motivo by rememberSaveable { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -228,12 +253,114 @@ private fun DetalleViaje(
         Button(
             onClick = onIrAEscanear,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
             Text("Escanear QR del cliente")
         }
+
+        if (devolucionPendiente) {
+            // El viaje SIGUE siendo suyo mientras el administrador no acepte,
+            // asi que el boton de escanear se queda disponible a proposito: si
+            // al final consigue entregarlo, no hay nada que deshacer.
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Devolución solicitada",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    pedido.devolucionMotivo?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    Text(
+                        text = "Lleva el pedido al administrador. El viaje sigue a tu " +
+                            "nombre hasta que confirme que lo recibió.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            }
+        } else {
+            OutlinedButton(
+                onClick = { pidiendoDevolucion = true },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 16.dp)
+            ) {
+                Text("No puedo entregar este pedido")
+            }
+        }
+    }
+
+    if (pidiendoDevolucion) {
+        AlertDialog(
+            onDismissRequest = { if (!enviandoSolicitud) pidiendoDevolucion = false },
+            title = { Text("Devolver el viaje") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "El administrador tiene que aprobarlo.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    // En rojo y subrayado porque es la OBLIGACION que asume al
+                    // enviar la solicitud, no una explicacion mas: el pedido es
+                    // fisico y alguien tiene que hacerse cargo de el.
+                    Text(
+                        "Si ya recogiste el pedido, llévalo de vuelta al local y entrégaselo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        textDecoration = TextDecoration.Underline
+                    )
+                    OutlinedTextField(
+                        value = motivo,
+                        onValueChange = { motivo = it },
+                        label = { Text("¿Por qué no puedes entregarlo?") },
+                        singleLine = false,
+                        minLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    // El servidor exige 5 caracteres: validarlo aqui tambien
+                    // evita un viaje a la red para que lo rechacen en ingles.
+                    enabled = motivo.trim().length >= 5 && !enviandoSolicitud,
+                    onClick = {
+                        onSolicitarCancelacion(motivo)
+                        pidiendoDevolucion = false
+                        motivo = ""
+                    }
+                ) { Text("Enviar solicitud") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !enviandoSolicitud,
+                    onClick = { pidiendoDevolucion = false }
+                ) { Text("Cancelar") }
+            }
+        )
     }
 }
 

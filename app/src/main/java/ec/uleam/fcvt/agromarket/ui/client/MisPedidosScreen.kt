@@ -36,6 +36,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ec.uleam.fcvt.agromarket.data.remote.dto.MetodoEntrega
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
+import ec.uleam.fcvt.agromarket.ui.components.ETIQUETA_ATRASADO
+import ec.uleam.fcvt.agromarket.ui.components.estaAtrasado
 import ec.uleam.fcvt.agromarket.ui.components.color
 import ec.uleam.fcvt.agromarket.ui.components.etiqueta
 import ec.uleam.fcvt.agromarket.util.aDinero
@@ -140,16 +142,32 @@ private fun TarjetaPedido(pedido: PedidoDto, onClick: () -> Unit) {
                 )
             }
 
-            Surface(
-                color = pedido.estado.color.copy(alpha = 0.15f),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text(
-                    text = pedido.estado.etiqueta(pedido.metodoEntrega),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = pedido.estado.color,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    color = pedido.estado.color.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = pedido.estado.etiqueta(pedido.metodoEntrega),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = pedido.estado.color,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                if (pedido.estaAtrasado) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.15f),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text(
+                            text = ETIQUETA_ATRASADO,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
             }
 
             Row(

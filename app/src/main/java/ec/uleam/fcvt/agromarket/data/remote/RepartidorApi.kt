@@ -5,6 +5,7 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.CompletarEntregaRequest
 import ec.uleam.fcvt.agromarket.data.remote.dto.LiquidacionDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MensajeDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
+import ec.uleam.fcvt.agromarket.data.remote.dto.SolicitarCancelacionRequest
 import retrofit2.HttpException
 import retrofit2.Response
 import retrofit2.http.Body
@@ -44,6 +45,15 @@ interface RepartidorApi {
         @Path("pedidoId") pedidoId: Int,
         @Body request: CompletarEntregaRequest
     ): MensajeDto
+
+    // NO suelta el viaje: deja constancia de la solicitud y su motivo. El
+    // pedido vuelve al tablero cuando el administrador la acepta en Filament,
+    // que es el momento en que la mercancia esta de vuelta en el local.
+    @POST("repartidor/{pedidoId}/solicitar-cancelacion")
+    suspend fun solicitarCancelacion(
+        @Path("pedidoId") pedidoId: Int,
+        @Body request: SolicitarCancelacionRequest
+    ): AceptarViajeResponse
 }
 
 // El pedido en curso, o null si no hay ninguno. Centraliza el 204 en un solo

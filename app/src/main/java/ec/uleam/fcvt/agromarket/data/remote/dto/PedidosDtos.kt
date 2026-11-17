@@ -37,6 +37,11 @@ data class PedidoDto(
     @Serializable(with = FlexibleBigDecimalNullableSerializer::class)
     @SerialName("pin_y") val pinY: BigDecimal? = null,
     @SerialName("motivo_cancelacion") val motivoCancelacion: String? = null,
+    // Solicitud del repartidor para devolver el viaje. Mientras esta pendiente
+    // el pedido SIGUE en_camino y a su nombre: quien lo devuelve al tablero es
+    // el administrador, cuando recibe la mercancia de vuelta.
+    @SerialName("devolucion_motivo") val devolucionMotivo: String? = null,
+    @SerialName("devolucion_solicitada_en") val devolucionSolicitadaEn: String? = null,
     @SerialName("created_at") val creadoEn: String? = null,
     @SerialName("updated_at") val actualizadoEn: String? = null,
     val detalles: List<DetallePedidoDto> = emptyList(),

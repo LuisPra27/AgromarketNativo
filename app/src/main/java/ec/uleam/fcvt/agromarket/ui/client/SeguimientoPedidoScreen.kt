@@ -50,6 +50,8 @@ import ec.uleam.fcvt.agromarket.data.remote.dto.EstadoPedido
 import androidx.compose.ui.graphics.Color
 import ec.uleam.fcvt.agromarket.data.remote.dto.MetodoEntrega
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
+import ec.uleam.fcvt.agromarket.ui.components.ETIQUETA_ATRASADO
+import ec.uleam.fcvt.agromarket.ui.components.estaAtrasado
 import ec.uleam.fcvt.agromarket.ui.components.color
 import ec.uleam.fcvt.agromarket.ui.components.etiqueta
 import ec.uleam.fcvt.agromarket.util.aDinero
@@ -163,6 +165,15 @@ fun SeguimientoPedidoScreen(
                             "venta del Agromarket para retirarlo.",
                     contenedor = MaterialTheme.colorScheme.secondaryContainer,
                     contenido = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+
+            if (pedido.estaAtrasado) {
+                TarjetaAviso(
+                    titulo = ETIQUETA_ATRASADO,
+                    detalle = "El repartidor tuvo un inconveniente y no podrá " +
+                            "completar la entrega. El Agromarket está reasignando " +
+                            "tu pedido a otro repartidor."
                 )
             }
 

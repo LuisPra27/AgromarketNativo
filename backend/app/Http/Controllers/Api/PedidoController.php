@@ -363,4 +363,45 @@ class PedidoController extends Controller
         'pedido'  => $actualizado->load(['cliente', 'detalles.producto']),
     ]);
     }
+
+    /**
+     * El repartidor SOLICITA devolver un viaje que ya acepto.
+     *
+     * No lo suelta: el pedido es fisico y, si ya lo recogio, soltarlo aqui
+     * dejaria la mercancia con una persona y el pedido libre para que otro lo
+     * aceptara. Esto solo deja constancia de la solicitud y su motivo; quien
+     * devuelve el pedido al Tablero es el administrador, desde Filament,
+     * cuando el repartidor le ha entregado la mercancia de vuelta.
+     *
+     * Mientras tanto el pedido SIGUE en_camino y a nombre de ese repartidor,
+     * que es la verdad de donde esta.
+     */
+    public function solicitarCancelacion(Request $request, Pedido $pedido): JsonResponse
+    {
+        if ($pedido->repartidor_id !== $request->user()->id) {
+            return response()->json(['message' => 'Este viaje no es tuyo.'], 403);
+        }
+
+        if ($pedido->estado !== 'en_camino') {
+            return response()->json(['message' => 'Solo puedes devolver un viaje que tengas en curso.'], 422);
+        }
+
+        if ($pedido->devolucion_solicitada_en !== null) {
+            return response()->json(['message' => 'Ya solicitaste devolver este viaje. Espera la respuesta del administrador.'], 422);
+        }
+
+        $datos = $request->validate([
+            'motivo' => ['required', 'string', 'min:5', 'max:255'],
+        ]);
+
+        $pedido->update([
+            'devolucion_motivo'        => $datos['motivo'],
+            'devolucion_solicitada_en' => now(),
+        ]);
+
+        return response()->json([
+            'message' => 'Solicitud enviada. Entrega el pedido al administrador para que la apruebe.',
+            'pedido'  => $pedido->fresh()->load(['cliente', 'detalles.producto']),
+        ]);
+    }
 }

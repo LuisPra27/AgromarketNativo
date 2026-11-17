@@ -26,9 +26,10 @@ sealed interface DestinoPush {
     }
 }
 
-// Los siete "tipo" que manda el backend hoy. El que los envia es
+// Los ocho "tipo" que manda el backend hoy. El que los envia es
 // FcmPushService::enviar, llamado desde PedidoAprobacionService,
-// PedidoController, ProduccionResource y UsuarioResource.
+// PedidoController, ProduccionResource, UsuarioResource y
+// DeliveryResource.
 // Un tipo nuevo o desconocido devuelve null: la
 // notificacion se ve, y el toque simplemente abre la app donde estaba.
 fun destinoDesdeIntent(intent: Intent?): DestinoPush? {
@@ -38,6 +39,10 @@ fun destinoDesdeIntent(intent: Intent?): DestinoPush? {
     return when (tipo) {
         "pedido_aprobado",
         "pedido_en_camino",
+        // El repartidor no pudo entregar y el administrador acepto la
+        // devolucion: el pedido vuelve a estar esperando repartidor. Lleva al
+        // seguimiento, que es donde el cliente ve en que punto esta.
+        "pedido_reasignado",
         "pedido_entregado" -> pedidoId?.let { DestinoPush.Pedido(it) }
 
         // Estos dos mandan usuario_id, no pedido_id: no hay pedido que abrir,

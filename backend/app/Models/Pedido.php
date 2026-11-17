@@ -23,6 +23,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'pin_y',
     'motivo_cancelacion',
     'numero_orden_cliente',
+    'devolucion_motivo',
+    'devolucion_solicitada_en',
 ])]
 class Pedido extends Model
 {
@@ -34,6 +36,7 @@ class Pedido extends Model
             'total' => 'decimal:2',
             'pin_x' => 'float',
             'pin_y' => 'float',
+            'devolucion_solicitada_en' => 'datetime',
         ];
     }
 

@@ -2,6 +2,7 @@ package ec.uleam.fcvt.agromarket.ui.components
 
 import androidx.compose.ui.graphics.Color
 import ec.uleam.fcvt.agromarket.data.remote.dto.EstadoPedido
+import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
 import ec.uleam.fcvt.agromarket.data.remote.dto.MetodoEntrega
 import ec.uleam.fcvt.agromarket.ui.theme.Advertencia
 import ec.uleam.fcvt.agromarket.ui.theme.Exito
@@ -41,3 +42,19 @@ val EstadoPedido.color: Color
         EstadoPedido.ENTREGADO -> Exito
         EstadoPedido.DESCONOCIDO -> GrisMedio
     }
+
+// "Atrasado" NO es un estado del pedido y por eso no esta en el enum: el
+// pedido SIGUE en_camino, que es la verdad de donde esta. Es una condicion
+// DERIVADA de que el repartidor haya pedido devolver el viaje y el
+// administrador aun no haya resuelto.
+//
+// Se muestra porque, sin esto, el cliente leeria "En camino" mientras en
+// realidad nadie le esta llevando el pedido, que es peor que no tener la
+// funcionalidad: la pantalla estaria mintiendo.
+val PedidoDto.estaAtrasado: Boolean
+    get() = estado == EstadoPedido.EN_CAMINO && devolucionSolicitadaEn != null
+
+// A PROPOSITO no se muestra el motivo que escribio el repartidor: es texto
+// libre suyo, pensado para que lo lea el administrador y decida, no para el
+// cliente.
+const val ETIQUETA_ATRASADO = "\u23F1\uFE0F Atrasado"

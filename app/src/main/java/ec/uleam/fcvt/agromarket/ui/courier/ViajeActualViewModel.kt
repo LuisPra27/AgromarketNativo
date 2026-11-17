@@ -7,6 +7,7 @@ import ec.uleam.fcvt.agromarket.data.configuraciones.ConfiguracionesRepository
 import ec.uleam.fcvt.agromarket.data.remote.RepartidorApi
 import ec.uleam.fcvt.agromarket.data.remote.viajeActualONulo
 import ec.uleam.fcvt.agromarket.data.remote.dto.PedidoDto
+import ec.uleam.fcvt.agromarket.data.remote.dto.SolicitarCancelacionRequest
 import ec.uleam.fcvt.agromarket.util.mensajeApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,8 +23,15 @@ data class ViajeActualUiState(
     val incentivo: BigDecimal? = null,
     val cargandoInicial: Boolean = true,
     val refrescando: Boolean = false,
+    val enviandoSolicitud: Boolean = false,
+    val aviso: String? = null,
     val error: String? = null
-)
+) {
+    // Derivado y no un Boolean suelto: la verdad la tiene el pedido que vino
+    // del servidor, asi que la pantalla no puede quedarse mostrando "pendiente"
+    // despues de que el administrador resuelva la solicitud.
+    val devolucionPendiente: Boolean get() = pedido?.devolucionSolicitadaEn != null
+}
 
 @HiltViewModel
 class ViajeActualViewModel @Inject constructor(
@@ -71,6 +79,42 @@ class ViajeActualViewModel @Inject constructor(
     fun refrescar() {
         _estado.update { it.copy(refrescando = true) }
         cargar()
+    }
+
+    fun solicitarCancelacion(motivo: String) {
+        val pedido = _estado.value.pedido ?: return
+        if (_estado.value.enviandoSolicitud) return
+
+        _estado.update { it.copy(enviandoSolicitud = true, error = null) }
+
+        viewModelScope.launch {
+            try {
+                val respuesta = repartidorApi.solicitarCancelacion(
+                    pedido.id,
+                    SolicitarCancelacionRequest(motivo.trim())
+                )
+                // El pedido se toma de la RESPUESTA y no se arma a mano: asi la
+                // pantalla refleja lo que quedo guardado en el servidor.
+                _estado.update {
+                    it.copy(
+                        pedido = respuesta.pedido,
+                        enviandoSolicitud = false,
+                        aviso = respuesta.message
+                    )
+                }
+            } catch (e: Exception) {
+                _estado.update {
+                    it.copy(
+                        enviandoSolicitud = false,
+                        error = e.mensajeApi(json, "No se pudo enviar la solicitud.")
+                    )
+                }
+            }
+        }
+    }
+
+    fun limpiarAviso() {
+        _estado.update { it.copy(aviso = null) }
     }
 
     fun limpiarError() {

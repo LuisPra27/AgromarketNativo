@@ -98,6 +98,15 @@ class DeliveryResource extends Resource
                 Tables\Columns\TextColumn::make('total')
                     ->money('USD')
                     ->toggleable(),
+                // Salta a la vista en la tabla: sin esto el administrador solo
+                // se enteraria de la solicitud abriendo el pedido.
+                Tables\Columns\TextColumn::make('devolucion_motivo')
+                    ->label('↩️ Devolución solicitada')
+                    ->placeholder('—')
+                    ->color('danger')
+                    ->wrap()
+                    ->limit(60)
+                    ->toggleable(),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('estado')
@@ -132,6 +141,83 @@ class DeliveryResource extends Resource
                         Notification::make()
                             ->title('Repartidor asignado')
                             ->success()
+                            ->send();
+                    }),
+                Tables\Actions\Action::make('aceptar_devolucion')
+                    ->label('Aceptar devolución')
+                    ->icon('heroicon-o-arrow-uturn-left')
+                    ->color('danger')
+                    ->requiresConfirmation()
+                    ->modalHeading('Aceptar la devolución del viaje')
+                    ->modalDescription(fn (Pedido $record): string =>
+                        'Motivo del repartidor: ' . ($record->devolucion_motivo ?? '—') .
+                        ' — Confirma solo cuando tengas el pedido de vuelta en el local. ' .
+                        'Volverá a aparecer en el tablero para que otro repartidor lo tome.')
+                    ->modalSubmitActionLabel('Sí, recibí el pedido')
+                    ->visible(fn (Pedido $record): bool => $record->devolucion_solicitada_en !== null)
+                    ->action(function (Pedido $record) {
+                        \Illuminate\Support\Facades\DB::transaction(function () use ($record) {
+                            $record->update([
+                                'estado'                   => 'listo_para_delivery',
+                                'repartidor_id'            => null,
+                                'devolucion_motivo'        => null,
+                                'devolucion_solicitada_en' => null,
+                            ]);
+                        });
+
+                        // El mismo evento que usa el paso preparando ->
+                        // listo_para_delivery, asi que los tableros de los
+                        // repartidores lo ven reaparecer sin recargar.
+                        \App\Support\Eventos::emitir(
+                            new \App\Events\PedidoListoParaDelivery($record->fresh())
+                        );
+
+                        // Al CLIENTE se le avisa aqui y NO cuando el repartidor
+                        // manda la solicitud: hasta este momento no habia nada
+                        // decidido, y una notificacion por algo que el
+                        // administrador puede rechazar un minuto despues solo
+                        // preocupa sin motivo.
+                        \App\Services\FcmPushService::enviar(
+                            [$record->cliente->fcm_token],
+                            'Tu pedido se está reasignando',
+                            'El repartidor no pudo completar la entrega. Estamos asignando otro.',
+                            ['tipo' => 'pedido_reasignado', 'pedido_id' => $record->id]
+                        );
+
+                        Notification::make()
+                            ->title('Pedido devuelto al tablero')
+                            ->success()
+                            ->send();
+                    }),
+                Tables\Actions\Action::make('rechazar_devolucion')
+                    ->label('Rechazar devolución')
+                    ->icon('heroicon-o-x-mark')
+                    ->color('gray')
+                    ->requiresConfirmation()
+                    ->modalHeading('Rechazar la devolución')
+                    ->modalDescription('El viaje seguirá a nombre del mismo repartidor y la solicitud desaparecerá.')
+                    ->modalSubmitActionLabel('Sí, rechazar')
+                    ->visible(fn (Pedido $record): bool => $record->devolucion_solicitada_en !== null)
+                    ->action(function (Pedido $record) {
+                        $record->update([
+                            'devolucion_motivo'        => null,
+                            'devolucion_solicitada_en' => null,
+                        ]);
+
+                        // El pedido nunca dejo de estar en camino, asi que el
+                        // tipo 'pedido_en_camino' es literalmente cierto y ya
+                        // lleva al seguimiento. Al cliente le desaparece la
+                        // etiqueta de atrasado, y esto se lo explica.
+                        \App\Services\FcmPushService::enviar(
+                            [$record->cliente->fcm_token],
+                            'Tu pedido sigue en camino',
+                            'El repartidor continúa con tu entrega.',
+                            ['tipo' => 'pedido_en_camino', 'pedido_id' => $record->id]
+                        );
+
+                        Notification::make()
+                            ->title('Solicitud rechazada')
+                            ->warning()
                             ->send();
                     }),
                 Tables\Actions\Action::make('ver_detalle')
