@@ -27,6 +27,41 @@ código QR e incentivo al repartidor.
 **Lo que lo delimita.** El objeto del trabajo es **el cliente Android**. El
 servidor ya existía y solo se tocó donde el cliente lo exigía.
 
+### P1b. ¿Hasta dónde llega el reparto?
+
+**Respuesta corta.** **Solo dentro del campus.** El cliente es alguien que está
+en la universidad, el repartidor es otro estudiante que se desplaza **a pie**, y
+la entrega ocurre en un punto del campus que el propio cliente marca sobre el
+mapa.
+
+**Por qué conviene decirlo pronto.** Esa frontera explica media docena de
+decisiones que, sin ella, parecen carencias:
+
+| Decisión | Lo que la justifica |
+|---|---|
+| Un **pin sobre el plano del campus**, no una dirección postal | **Google Maps no tiene bien cartografiado el interior del campus**: los bloques, las facultades y los puntos de encuentro no aparecen o están mal situados, así que marcar ahí no sirve para encontrarse. Un plano propio del campus sí los muestra. Y dentro del recinto tampoco hay calles ni numeración: «frente al bloque 3» no es una dirección, un punto en el plano sí |
+| **Sin navegación por ruta** | Por lo anterior, no habría sobre qué trazarla; y las distancias son de minutos andando, así que una ruta no aporta nada y añadiría una dependencia externa con su clave de API |
+| **Costo de entrega fijo**, no por distancia | Todos los trayectos son equivalentes |
+| Un **incentivo de centavos**, no una tarifa | No es un empleo, es un estímulo entre pares |
+| **Sin seguimiento de la posición del repartidor** | Recorridos cortos; rastrear a una persona para ahorrar dos minutos no compensa el coste de privacidad |
+
+**La objeción que hay que esperar**, y conviene responderla antes de que la
+hagan: *«entonces esto no sirve fuera de la universidad»*. La respuesta honesta
+es que **el plano del campus y la lista de facultades son lo único específico**;
+el resto del sistema —catálogo, pedidos, validación del pago, entrega
+verificada por QR, incentivos— no depende del lugar. Sustituir el plano por un
+mapa con direcciones es cambiar una pantalla, no el modelo.
+
+**Lo que NO hay que decir.** Que se diseñó así «porque era más fácil». Se
+diseñó así porque el problema es ese: el emprendimiento vende dentro de la
+universidad y sus clientes están dentro de la universidad.
+
+**Para el Capítulo IV.** Lo de Google Maps es una afirmación comprobable, y una
+afirmación comprobable se demuestra, no se cuenta. Una ilustración a dos
+columnas —el campus en Google Maps frente al plano propio con un pin puesto—
+justifica la decisión en un golpe de vista y responde la pregunta antes de que
+la hagan.
+
 ### P2. ¿Por qué nativo y no multiplataforma?
 
 **Respuesta corta.** Era el objetivo del trabajo: construir el cliente con el
