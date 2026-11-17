@@ -1,5 +1,11 @@
 package ec.uleam.fcvt.agromarket.ui.courier
 
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -196,8 +202,33 @@ private fun DetalleViaje(
                 style = MaterialTheme.typography.titleSmall
             )
             pedido.cliente?.correo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            pedido.cliente?.telefono?.let {
-                Text("📞 $it", style = MaterialTheme.typography.bodySmall)
+            pedido.cliente?.telefono?.let { telefono ->
+                val portapapeles = LocalClipboardManager.current
+                val contexto = LocalContext.current
+
+                Text(
+                    text = "📞 $telefono",
+                    style = MaterialTheme.typography.bodySmall,
+                    // En color de marca del modo repartidor para que se vea que
+                    // es pulsable; un texto igual que los de al lado no invita
+                    // a tocarlo y la funcion se queda sin descubrir.
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable {
+                        portapapeles.setText(AnnotatedString(telefono))
+                        // Desde Android 13 el SISTEMA muestra su propio aviso al
+                        // copiar, asi que el nuestro saldria duplicado. Debajo
+                        // de esa version no hay ninguno y sin aviso el toque
+                        // parece no haber hecho nada.
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            Toast.makeText(
+                                contexto,
+                                "Teléfono copiado",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                )
             }
             pedido.cliente?.cedula?.let {
                 Text("C.I. $it", style = MaterialTheme.typography.bodySmall)
