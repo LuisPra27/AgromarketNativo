@@ -15,12 +15,12 @@ quedó arreglado.
 
 ## Resumen
 
-**29 problemas corregidos.** Por tipo:
+**30 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
 | Bloqueantes | 4 | El modo repartidor entero era inservible |
-| Seguridad | 4 | Dos canales públicos con datos personales |
+| Seguridad | 5 | Dos canales públicos con datos personales |
 | Corrección de datos | 4 | Carrera al numerar los pedidos |
 | Rendimiento | 5 | Ninguna clave foránea indexada |
 | Fiabilidad | 5 | Un Reverb caído perdía el pedido |
@@ -31,11 +31,11 @@ quedó arreglado.
 | Cómo | Cuántos |
 |---|---|
 | **Probando en un celular físico contra el backend real** | 10 |
-| Leyendo el código para documentarlo **o para explicarlo** | 10 |
+| Leyendo el código para documentarlo **o para explicarlo** | 11 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 
-Solo **4 de 29** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 30** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -210,6 +210,37 @@ huérfano.
 **Verificación.** Con dos tokens reales contra el backend: usuario sin cédula →
 403 `"Completa tu perfil antes de hacer un pedido."`; usuario con cédula → 422
 de validación normal, o sea que no estorba a quien sí puede pedir.
+
+### 2.5 Cualquier repartidor podía leer el hash de contraseña de otros usuarios
+
+**Qué se veía.** Nada. La aplicación no mostraba esos datos en ninguna pantalla,
+así que desde la interfaz el sistema parecía correcto.
+
+**Qué pasaba.** El pedido se envía al repartidor con su relación `cliente`
+cargada, en tres endpoints: `repartidor/viaje-actual`, `repartidor/disponibles`
+y `repartidor/mis-viajes`. El modelo `Usuario` **no declaraba `$hidden`**, así
+que Laravel serializaba la fila entera. Viajaban también `clave` (el hash de la
+contraseña), `fcm_token` (el identificador del dispositivo para notificaciones)
+y `microsoft_id`.
+
+En `disponibles` ocurría además **antes de aceptar el viaje**, o sea con los
+datos de clientes cuyo pedido ese repartidor quizá nunca tomara.
+
+**Por qué no se había detectado.** Porque la interfaz no los pinta, y ese es
+justo el error de razonamiento: que la aplicación no muestre un dato no
+significa que no se envíe. Basta un proxy, o el navegador contra la API con un
+token válido, para leerlo. La protección tiene que estar en el servidor.
+
+**Arreglo.** `$hidden` en el modelo `Usuario` con las tres columnas más
+`remember_token`. No afecta a nada más: Filament lee esos campos con
+`$record->fcm_token`, que es acceso a atributo en PHP y `$hidden` no toca, y en
+el cliente Android `fcm_token` solo aparece en la petición que *envía* el token,
+nunca en una respuesta.
+
+**Verificación.** `Usuario::first()->toArray()` devuelve ahora exactamente
+`id, cedula, nombre_completo, correo, rol, balance, created_at, updated_at,
+estado_repartidor, facultad, telefono`. Los tres campos sensibles ya no
+aparecen, y los que quedan son los que el DTO del cliente espera.
 
 ---
 
