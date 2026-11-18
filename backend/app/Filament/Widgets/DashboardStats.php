@@ -39,7 +39,7 @@ class DashboardStats extends BaseWidget
                 ->chart([7, 3, 5, 2, 8, 4, 6])
                 ->url(route('filament.admin.resources.caja-validacion.index')),
 
-            Stat::make('📦 Armando pedidos', $preparando)
+            Stat::make('📦 En producción', $preparando)
                 ->description('Productos siendo reservados/separados')
                 ->descriptionIcon('heroicon-m-cube-transparent')
                 ->color('info')

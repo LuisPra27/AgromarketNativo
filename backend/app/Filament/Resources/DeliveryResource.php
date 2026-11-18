@@ -71,9 +71,18 @@ class DeliveryResource extends Resource
                 Tables\Columns\TextColumn::make('id')
                     ->label('# Pedido')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('estado')
                     ->badge()
+                    // Sin esto se muestra el valor crudo de la base, con
+                    // guiones bajos ("listo_para_delivery"). Ademas de feo,
+                    // era la etiqueta mas ancha de la tabla.
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'listo_para_delivery' => 'Listo',
+                        'en_camino'           => 'En camino',
+                        'entregado'           => 'Entregado',
+                        default               => ucfirst(str_replace('_', ' ', $state)),
+                    })
                     ->color(fn (string $state): string => match ($state) {
                         'listo_para_delivery' => 'warning',
                         'en_camino'           => 'info',
@@ -83,29 +92,38 @@ class DeliveryResource extends Resource
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('cliente.nombre_completo')
                     ->label('Cliente')
+                    ->weight('medium')
+                    ->description(fn (Pedido $record): string => '#' . $record->id
+                        . '  ·  $' . number_format((float) $record->total, 2))
                     ->searchable()
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('punto_encuentro')
                     ->label('📍 Destino')
                     ->placeholder('No especificado')
-                    ->limit(50)
+                    ->wrap()
+                    ->limit(28)
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('repartidor.nombre_completo')
                     ->label('🛵 Repartidor')
-                    ->placeholder('Esperando repartidor...')
+                    // "Esperando repartidor..." fijaba el ancho minimo de esta
+                    // columna en cada fila sin asignar, y entre eso y el resto
+                    // la tabla se pasaba de la pantalla.
+                    ->placeholder('Sin asignar')
                     ->color(fn ($state) => $state ? 'success' : 'gray')
                     ->toggleable(),
+                // El total baja a la linea pequena del cliente: en esta
+                // pantalla no se decide nada con el, ya se cobro.
                 Tables\Columns\TextColumn::make('total')
                     ->money('USD')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 // Salta a la vista en la tabla: sin esto el administrador solo
                 // se enteraria de la solicitud abriendo el pedido.
                 Tables\Columns\TextColumn::make('devolucion_motivo')
-                    ->label('↩️ Devolución solicitada')
+                    ->label('↩️ Devolución')
                     ->placeholder('—')
                     ->color('danger')
                     ->wrap()
-                    ->limit(60)
+                    ->limit(30)
                     ->toggleable(),
             ])
             ->filters([

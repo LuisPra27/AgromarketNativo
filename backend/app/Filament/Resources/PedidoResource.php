@@ -90,12 +90,21 @@ class PedidoResource extends Resource
             ->poll('10s')
             ->modifyQueryUsing(fn (Builder $query) => $query->with(['cliente', 'detalles.producto']))
             ->columns([
+                // Numero, modalidad y fecha dejan de ser columnas propias y
+                // bajan a una linea pequena bajo el nombre: eran tres columnas
+                // para tres datos cortos, y entre las tres obligaban a
+                // desplazar la tabla a la derecha todo el dia. Siguen en el
+                // selector de columnas por si hace falta ORDENAR por ellas.
                 Tables\Columns\TextColumn::make('id')
                     ->label('# Pedido')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('cliente.nombre_completo')
                     ->label('Cliente')
+                    ->weight('medium')
+                    ->description(fn (Pedido $record): string => '#' . $record->id
+                        . '  ·  ' . ucfirst($record->metodo_entrega)
+                        . '  ·  ' . $record->created_at?->format('d/m/Y H:i'))
                     ->searchable()
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('productos_solicitados')
@@ -118,17 +127,33 @@ class PedidoResource extends Resource
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('metodo_entrega')
                     ->badge()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
+                // Una miniatura de 80 px de una captura de transferencia es
+                // ILEGIBLE: no se lee el monto, que es justo lo que hay que
+                // comparar con el total para aprobar. Al pulsarla se abre a
+                // tamano completo, asi que la decision se toma sin salir de la
+                // lista y sin abrir el detalle de cada pedido.
                 Tables\Columns\ImageColumn::make('comprobante_pago_url')
                     ->label('Comprobante')
                     ->disk('public')
-                    ->size(80)
+                    ->size(90)
+                    ->action(
+                        Tables\Actions\Action::make('ver_comprobante')
+                            ->modalHeading('Comprobante de pago')
+                            ->modalContent(fn (Pedido $record) => new \Illuminate\Support\HtmlString(
+                                $record->comprobante_pago_url
+                                    ? '<img src="' . e(\Illuminate\Support\Facades\Storage::disk('public')->url($record->comprobante_pago_url)) . '" alt="Comprobante de pago" style="width:100%;height:auto;border-radius:0.5rem;">'
+                                    : '<p class="p-4">Este pedido no tiene comprobante.</p>'
+                            ))
+                            ->modalSubmitAction(false)
+                            ->modalCancelActionLabel('Cerrar')
+                    )
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Fecha')
                     ->dateTime('d/m/Y H:i')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 //

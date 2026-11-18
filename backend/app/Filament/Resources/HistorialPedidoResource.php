@@ -42,21 +42,37 @@ class HistorialPedidoResource extends Resource
     {
         return $table
             ->columns([
+                // Numero, modalidad y fecha bajan a la linea pequena del
+                // cliente. Eran tres columnas para tres datos cortos y, con
+                // ocho en total, esta era la tabla que mas se desplazaba.
                 Tables\Columns\TextColumn::make('id')
                     ->label('# Pedido')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('cliente.nombre_completo')
                     ->label('Cliente')
+                    ->weight('medium')
+                    ->description(fn (Pedido $record): string => '#' . $record->id
+                        . '  ·  ' . ucfirst($record->metodo_entrega)
+                        . '  ·  ' . $record->updated_at?->format('d/m/Y H:i'))
                     ->searchable()
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('metodo_entrega')
                     ->label('Modalidad')
                     ->badge()
+                    ->formatStateUsing(fn (string $state): string => ucfirst($state))
                     ->color(fn (string $state): string => $state === 'delivery' ? 'warning' : 'info')
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('estado')
                     ->badge()
+                    // Sin esto se muestra el valor crudo de la base, con
+                    // guiones bajos ("listo_para_delivery").
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'pendiente_validacion' => 'Pendiente',
+                        'listo_para_delivery'  => 'Listo',
+                        'en_camino'            => 'En camino',
+                        default                => ucfirst(str_replace('_', ' ', $state)),
+                    })
                     ->color(fn (string $state): string => match ($state) {
                         'preparando'          => 'info',
                         'listo_para_delivery' => 'warning',
@@ -84,7 +100,7 @@ class HistorialPedidoResource extends Resource
                     ->label('Última actualización')
                     ->dateTime('d/m/Y H:i')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('estado')

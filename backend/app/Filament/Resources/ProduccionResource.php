@@ -83,18 +83,29 @@ class ProduccionResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            // Las otras dos pantallas del dia (Caja/Validacion y Delivery) ya
+            // se refrescaban solas cada 10 s y esta no, siendo el paso de en
+            // medio del mismo recorrido. Era una incoherencia, no una
+            // decision.
+            ->poll('10s')
             ->columns([
                 Tables\Columns\TextColumn::make('id')
                     ->label('# Pedido')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
+                // La modalidad SE QUEDA como columna: decide como se prepara el
+                // pedido y es lo primero que se mira aqui.
                 Tables\Columns\TextColumn::make('metodo_entrega')
                     ->label('Modalidad')
                     ->badge()
+                    ->formatStateUsing(fn (string $state): string => ucfirst($state))
                     ->color(fn (string $state): string => $state === 'delivery' ? 'warning' : 'info')
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('cliente.nombre_completo')
                     ->label('Cliente')
+                    ->weight('medium')
+                    ->description(fn (Pedido $record): string => '#' . $record->id
+                        . '  ·  ' . $record->created_at?->format('H:i'))
                     ->searchable()
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('productos_solicitados')
@@ -105,11 +116,14 @@ class ProduccionResource extends Resource
                     ->listWithLineBreaks()
                     ->bulleted()
                     ->toggleable(),
+                // El punto de entrega no se usa para preparar: lo necesita el
+                // repartidor, y para eso esta Delivery. Oculto por defecto,
+                // a un clic en el selector de columnas.
                 Tables\Columns\TextColumn::make('punto_encuentro')
                     ->label('Punto de entrega')
                     ->placeholder('Retiro en local')
                     ->limit(40)
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('total')
                     ->money('USD')
                     ->toggleable(),
@@ -117,7 +131,7 @@ class ProduccionResource extends Resource
                     ->label('Hora del pedido')
                     ->dateTime('H:i — d/m/Y')
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('metodo_entrega')
