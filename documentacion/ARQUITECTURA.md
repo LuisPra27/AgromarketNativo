@@ -2594,6 +2594,43 @@ funcionando; por eso no se toca a mitad de las pruebas de campo.
 
 ---
 
+### El panel administrativo tiene el tiempo real construido y desconectado
+
+**Qué pasa.** Los contadores del menú lateral —Caja/Validación, Producción y
+Delivery— y los seis recuadros del panel de inicio **solo se calculan al cargar
+la página**. Si alguien aprueba un pedido desde otro dispositivo, los números no
+se mueven hasta recargar.
+
+**Por qué, exactamente.** No es que falte implementarlo: está implementado y sin
+enchufar. El componente `NavigationBadges` declara en `getListeners()` seis
+escuchadores de la forma `echo-private:admin.pedidos,pedido.aprobado`, y su
+vista trae el JavaScript que actualizaría cada contador al recibirlos. Lo que no
+existe es **Echo en el navegador**: `resources/js/app.js` contiene literalmente
+`//`, no hay ninguna llamada a `new Echo` en todo el proyecto, y sin
+`window.Echo` esos escuchadores no se registran. El servidor sí emite: los seis
+eventos de pedido viajan a `admin.pedidos` en cada cambio de estado. Nadie los
+recoge.
+
+Hay además un archivo huérfano, `resources/views/filament/hooks/navigation-refresh.blade.php`,
+con un `wire:poll.5000ms` que **no está registrado en el panel**. Es un intento
+anterior por la vía del sondeo, abandonado.
+
+**Lo que sí se refresca.** Las tablas de Caja/Validación, Delivery y —desde el
+17-nov— Producción sondean cada 10 s con `->poll('10s')`. O sea que las filas se
+actualizan solas; lo que no se mueve son los contadores y los recuadros.
+
+**Qué costaría arreglarlo.** Inicializar Echo en el panel apuntando a Reverb:
+instalar `laravel-echo` y `pusher-js`, escribir la inicialización en
+`resources/js/app.js` con las variables `VITE_REVERB_*`, y compilar los assets
+con `npm run build`. El backend no cambia: los eventos ya se emiten, los canales
+ya son privados y la autorización del panel ya existe por el `/broadcasting/auth`
+web.
+
+**Por qué no está hecho.** Exige tocar la cadena de compilación de assets, que
+hoy no se usa para nada en este proyecto, y el beneficio es que unos contadores
+se actualicen sin recargar. Es comodidad, no corrección: ningún dato es erróneo,
+solo puede estar desactualizado hasta la siguiente carga.
+
 ### 21.3 Lo que ya se arregló (para no volver a listarlo)
 
 > El catálogo completo de defectos, con su causa y cómo se verificó cada
