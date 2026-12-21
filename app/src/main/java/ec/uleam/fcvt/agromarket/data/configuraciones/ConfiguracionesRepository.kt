@@ -21,24 +21,47 @@ class ConfiguracionesRepository @Inject constructor(
 
     private val candado = Mutex()
     private var cache: ConfiguracionesPublicasDto? = null
+    private var traidasEn = 0L
+
+    private companion object {
+        // La cache existe para no repetir la MISMA peticion al moverse entre
+        // pantallas, no para quedarse con el dato toda la sesion. Antes no
+        // caducaba, asi que un cambio del costo de delivery en Filament no se
+        // veia hasta cerrar la app por completo: olvidar() existia pero no lo
+        // llamaba nadie. Cinco minutos cubre el caso real (el admin cambia un
+        // valor y lo comprueba en el telefono) sin volver a las tres peticiones
+        // identicas que motivaron esta clase.
+        const val VALIDEZ_MS = 5 * 60 * 1000L
+    }
 
     // Devuelve null si nunca se pudo traer. Cada pantalla ya sabe qué hacer
     // sin estos datos: el Checkout suma cero de delivery y las de repartidor
     // muestran un texto genérico en vez del monto.
     suspend fun obtener(): ConfiguracionesPublicasDto? {
-        cache?.let { return it }
+        vigente()?.let { return it }
 
         return candado.withLock {
             // Otra corrutina pudo traerlas mientras esperábamos el candado.
-            cache ?: runCatching { pedidoApi.configuracionesPublicas() }
+            vigente() ?: runCatching { pedidoApi.configuracionesPublicas() }
                 .getOrNull()
-                ?.also { cache = it }
+                ?.also {
+                    cache = it
+                    traidasEn = System.currentTimeMillis()
+                }
         }
     }
 
+    // currentTimeMillis y no elapsedRealtime a proposito: si el usuario cambia
+    // la hora del telefono hacia atras, lo peor que pasa es que las
+    // configuraciones se pidan de nuevo, que es el lado seguro del fallo.
+    private fun vigente(): ConfiguracionesPublicasDto? =
+        cache?.takeIf { System.currentTimeMillis() - traidasEn < VALIDEZ_MS }
+
     // Un fallo no se cachea, así que el siguiente intento vuelve a pedirlas.
-    // Esto es solo para cuando se sabe que cambiaron en el panel admin.
+    // Para forzar la relectura antes de que caduque (p. ej. tras cambiar un
+    // valor en el panel admin).
     fun olvidar() {
         cache = null
+        traidasEn = 0L
     }
 }
