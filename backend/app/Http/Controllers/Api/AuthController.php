@@ -125,34 +125,12 @@ class AuthController extends Controller
         return response()->json($usuario->fresh());
     }
 
-    public function register(Request $request): JsonResponse
-    {
-        $request->validate([
-            'cedula' => 'required|string|size:10|unique:usuarios,cedula',
-            'nombre_completo' => 'required|string|max:100',
-            'correo' => 'required|email|unique:usuarios,correo',
-            'clave' => 'required|string|min:6|confirmed',
-            'telefono' => ['nullable', 'string', 'max:20'],
-        ]);
-
-        $usuario = Usuario::create([
-            'cedula'            => $request->cedula,
-            'nombre_completo'   => $request->nombre_completo,
-            'correo'            => $request->correo,
-            'clave'             => $request->clave,
-            'telefono'          => $request->telefono,
-            'rol'               => 'cliente',
-            'estado_repartidor' => 'no_postulado',
-            'balance'           => 0,
-        ]);
-
-        $token = $usuario->createToken('mobile')->plainTextToken;
-
-                return response()->json([
-                    'token'   => $token,
-                    'usuario' => $usuario,
-                ]);
-            }
+    // auth/register SE BORRO el 21-dic-2026. Creaba un usuario con correo y
+    // clave validando solo 'correo' => 'required|email', SIN comprobar el dominio,
+    // y devolvia un token de sesion valido al instante: era una puerta que rodeaba
+    // por completo la validacion institucional de microsoft(), y contradecia el
+    // RNF-01. Ningun cliente la llamaba (AuthApi.kt no la declara) y ningun usuario
+    // de la base tenia clave, asi que nadie se creo nunca por esta via.
 
             // Login con email/clave tradicional
             public function login(Request $request): JsonResponse

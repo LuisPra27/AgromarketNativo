@@ -9,20 +9,20 @@ quedó arreglado.
 - `PRUEBAS.md` documenta **el plan de pruebas y su resultado**.
 - **Este archivo** documenta **lo que estaba mal**.
 
-Última revisión: 9 de noviembre de 2026.
+Última revisión: 21 de noviembre de 2026.
 
 ---
 
 ## Resumen
 
-**30 problemas corregidos.** Por tipo:
+**32 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
 | Bloqueantes | 4 | El modo repartidor entero era inservible |
-| Seguridad | 5 | Dos canales públicos con datos personales |
+| Seguridad | 6 | Dos canales públicos con datos personales |
 | Corrección de datos | 4 | Carrera al numerar los pedidos |
-| Rendimiento | 5 | Ninguna clave foránea indexada |
+| Rendimiento | 6 | Ninguna clave foránea indexada |
 | Fiabilidad | 5 | Un Reverb caído perdía el pedido |
 | Interfaz y coherencia | 7 | Un identificador de pedido que no coincidía con el del admin |
 
@@ -30,12 +30,12 @@ quedó arreglado.
 
 | Cómo | Cuántos |
 |---|---|
-| **Probando en un celular físico contra el backend real** | 10 |
-| Leyendo el código para documentarlo **o para explicarlo** | 11 |
+| **Probando en un celular físico contra el backend real** | 11 |
+| Leyendo el código para documentarlo **o para explicarlo** | 12 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 
-Solo **4 de 30** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 32** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -244,6 +244,37 @@ aparecen, y los que quedan son los que el DTO del cliente espera.
 
 ---
 
+
+### 2.6 Un registro publico sin validar el dominio rodeaba el acceso institucional
+
+**Que se veia:** nada. La aplicacion nunca llamo a esa ruta.
+
+**Por que pasaba:** `POST /api/auth/register` validaba `'correo' => 'required|email'`,
+sin comprobar el dominio, creaba el usuario con rol cliente y devolvia un token de sesion
+valido al instante. Con ese token se accedia al catalogo, se creaban pedidos y se podia
+postular a repartidor. Por la puerta de Microsoft el dominio SI se valida
+(`AuthController::microsoft` responde 403 con `esCorreoInstitucional`), pero esta ruta la
+rodeaba por completo, de modo que el RNF-01 ("corresponde al servidor restringir el acceso
+unicamente a las cuentas de los dominios institucionales") no se cumplia.
+
+**Por que no se habia detectado antes:** la ruta es anterior a la decision de iniciar sesion
+solo con Microsoft. Al tomarse esa decision se quito del cliente, pero no del servidor, y
+desde entonces no habia vuelto a aparecer: ninguna pantalla la usa, ninguna prueba la toca y
+el unico sitio donde seguia escrita era el catalogo de servicios del API. Se encontro
+releyendo ese catalogo y comprobando cada ruta contra el codigo, el 21-dic-2026.
+
+**Como se corrigio:** borrada la ruta de `routes/api.php` y el metodo `register` del
+controlador, dejando en su lugar un comentario con el motivo. Se comprobo antes que no la
+llamaba nadie: `AuthApi.kt` declara siete metodos y ninguno es register ni login, y no hay
+ninguna otra referencia en `app/`, `routes/`, `tests/` ni `database/`.
+
+**Como se verifico:** los seis usuarios de la base tienen correo `@live.uleam.edu.ec` y
+NINGUNO tiene clave, asi que nadie se creo nunca por esta via y nadie se queda fuera (de
+paso, eso deja `auth/login` inutilizable: `Hash::check` contra un nulo falla siempre).
+Tras reconstruir la imagen: `POST /api/auth/register` responde **404**, mientras que
+`auth/microsoft` sigue en 422 sin token, `facultades` y `configuraciones/publicas` en 200
+y `auth/me` en 401 sin token. Fila eliminada tambien de la Tabla 28 del Anexo 2.
+
 ## 3. Corrección de datos
 
 ### 3.1 Dos pedidos simultáneos del mismo cliente recibían el mismo número
@@ -361,6 +392,38 @@ preguntando.
 **Arreglo.** El catálogo se descarga una vez y el filtrado es local. Decisión
 consciente, documentada con su límite: deja de valer cuando haya cientos de
 productos.
+
+### 4.6 El costo de envío cambiado en el panel no llegaba a la aplicación
+
+**Síntoma.** Se cambiaba `costo_delivery` en Filament y el Checkout seguía
+sumando el valor viejo. Cerrar la app por completo y volver a abrirla sí lo
+actualizaba.
+
+**Causa.** Lo creó el arreglo de 4.3. La caché de `ConfiguracionesRepository`
+**no caducaba**: el repositorio es `@Singleton`, así que el dato vivía tanto
+como el proceso. Existía un método `olvidar()` para invalidarla —con un
+comentario que decía «solo para cuando se sabe que cambiaron en el panel
+admin»— pero **no lo llamaba nadie**: cero referencias en todo el proyecto.
+
+**Por qué no se había detectado.** Las configuraciones son datos que casi no
+cambian, y durante el desarrollo no se habían cambiado *con la app ya abierta*.
+Apareció al ensayar la demostración, que es cuando por primera vez se editó un
+valor en el panel y se miró el teléfono sin reiniciarlo.
+
+**Lo que no era el problema.** El endpoint consulta la base directamente, sin
+caché de servidor: comprobado que devolvía el valor nuevo al instante. Toda la
+obsolescencia era del cliente.
+
+**Arreglo.** La caché caduca a los cinco minutos. Ese plazo conserva el motivo
+por el que la caché existe —no repetir la misma petición al moverse entre
+pantallas— y cubre el caso real, que es un administrador cambiando un valor y
+comprobándolo en el teléfono. `olvidar()` se mantiene para forzar la relectura
+antes de que caduque.
+
+**Detalle.** Se mide con `System.currentTimeMillis()` y no con
+`elapsedRealtime()`: si el usuario mueve la hora del teléfono hacia atrás, lo
+peor que ocurre es que las configuraciones se pidan de nuevo, que es el lado
+seguro del fallo.
 
 ---
 

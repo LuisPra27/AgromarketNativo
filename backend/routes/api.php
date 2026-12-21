@@ -31,7 +31,6 @@ Route::get('facultades', fn () => response()->json(AuthController::FACULTADES));
 
 Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login']);
-    Route::post('register', [AuthController::class, 'register']);
     Route::post('microsoft', [AuthController::class, 'microsoft']);
 });
 
