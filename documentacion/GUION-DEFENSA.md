@@ -79,8 +79,9 @@ ventajas concretas **en esta aplicación**:
 | Control del *build* | R8, firma propia y configuración de seguridad de red por variante |
 
 > **No menciones el prototipo si no preguntan.** No es un entregable de este
-> trabajo ni está documentado; es trabajo personal previo. Si sale el tema,
-> P3.
+> trabajo; es trabajo personal previo. Aparece de pasada en `PROBLEMAS.md`
+> —cinco defectos salieron de compararlo— así que **no digas que no está
+> documentado**. Si sale el tema, P3.
 
 ### P3. ¿Habías hecho algo antes de esto?
 
@@ -152,6 +153,59 @@ repositorios.
 sesión**, no se guarda aparte. Por eso el Perfil y la Billetera no pueden
 mostrar números distintos: es imposible por construcción, no por disciplina.
 
+### P7b. ¿Me explica su base de datos?
+
+**Lo primero, para no entrar en pánico.** El diccionario de datos del Anexo 1
+es material de **consulta**, no de memorización. Un tribunal no pregunta qué
+hace `email_verified_at`. Pregunta por el diseño, y eso son ocho frases.
+
+**Las ocho tablas, una línea cada una:**
+
+| Tabla | Para qué existe |
+|---|---|
+| `usuarios` | Quién usa la aplicación: clientes y repartidores. Son el mismo tipo de usuario; lo que cambia es `estado_repartidor`. |
+| `users` | Las cuentas del panel de administración. Es otra tabla y otro mecanismo de acceso. |
+| `categorias` | Agrupa los productos para el filtro del catálogo. |
+| `productos` | Lo que se vende, con precio y existencias. |
+| `pedidos` | El centro del modelo: quién pide, quién entrega, en qué estado está y dónde se entrega. |
+| `detalle_pedido` | Las líneas de cada pedido: qué producto y cuántas unidades. |
+| `liquidaciones` | Los pagos de incentivos al repartidor. |
+| `configuraciones` | Los valores que el administrador cambia sin tocar el programa: cuenta bancaria, costo de envío, incentivo. |
+
+**Las cinco preguntas que de verdad pueden hacerte, con la respuesta:**
+
+1. **¿Por qué dos tablas de usuarios?** Porque son dos sistemas de acceso
+   distintos: el panel entra por sesión de navegador y la aplicación por token.
+   Mezclarlos obligaría a que un administrador tuviera cédula y facultad, que
+   no tiene sentido.
+
+2. **¿Por qué la cédula admite nulos?** Porque el inicio de sesión
+   institucional no la entrega: Microsoft devuelve nombre, correo e
+   identificador. Se pide en un segundo paso, y hasta que el usuario la
+   complete no puede hacer pedidos. Esa regla se comprueba **en el servidor**,
+   no solo en la aplicación (Anexo 3, apartado 3.2.4).
+
+3. **¿Por qué `detalle_pedido` guarda el precio si ya está en `productos`?**
+   Porque el precio del producto cambia y el del pedido no puede cambiar
+   después. Se copia en el momento de la compra para que un pedido de hace un
+   mes siga valiendo lo que valía.
+
+4. **¿Por qué `pedidos` tiene tantos campos que admiten nulos?** Porque un
+   pedido pasa por etapas: no tiene repartidor hasta que alguien lo acepta, no
+   tiene código de entrega hasta que el administrador lo aprueba, y no tiene
+   punto en el plano si es de retiro. El nulo significa «todavía no» o «no
+   aplica», no «falta un dato».
+
+5. **¿Por qué declaró índices a mano?** Porque PostgreSQL, a diferencia de
+   otros gestores, no crea automáticamente el índice de una clave foránea, y
+   el framework tampoco. Son ocho, y cada uno está atado a una consulta
+   concreta de la aplicación (Anexo 1, última tabla).
+
+**Lo que NO hay que decir.** Que hay columnas sin usar. Las hay —tres de una
+pasarela de pago descartada—, pero están explicadas en el Anexo 1 y
+mencionarlas sin que pregunten abre un tema que no suma. Si preguntan: se
+mantienen porque quitarlas exige una migración y no estorban.
+
 ---
 
 ## 3. Seguridad
@@ -171,13 +225,22 @@ descuido ahí no se arregla borrando el archivo: queda en el historial.
 
 **Esta pregunta te conviene.** Respóndela a fondo.
 
-**Respuesta corta.** Dos, las dos del mismo tipo y en canales vecinos: un
-canal de tiempo real declarado como privado en la configuración pero emitido
-como público. En el protocolo de Pusher **los canales públicos no se
-autorizan**, así que el control de acceso que estaba escrito **nunca llegaba a
-ejecutarse**.
+**Respuesta corta.** Tres, y la más clara de contar es esta: **cualquier
+repartidor aprobado podía leer el hash de contraseña de otros usuarios**. El
+pedido se le enviaba con los datos del cliente adjuntos y el modelo no ocultaba
+ninguna columna, así que en la respuesta viajaban también la contraseña cifrada,
+el identificador del dispositivo y el de la cuenta de Microsoft.
 
-El segundo era peor: el mensaje incluía el **nombre completo del cliente**.
+**La lección que lleva dentro**, y es la que conviene decir en voz alta: *que la
+interfaz no muestre un dato no significa que no se envíe*. La aplicación no los
+pintaba en ninguna pantalla; estaban igualmente en la respuesta, y cualquiera
+con un proxy los habría visto. La protección tiene que estar en el servidor.
+
+**Las otras dos** son del mismo tipo entre sí, en canales vecinos: un canal de
+tiempo real declarado como privado en la configuración pero emitido como
+público. En el protocolo de Pusher **los canales públicos no se autorizan**, así
+que el control de acceso que estaba escrito **nunca llegaba a ejecutarse**. El
+segundo, además, incluía el **nombre completo del cliente** en el mensaje.
 
 **El remate.** Al cerrar el segundo aparecieron dos cosas más: el control de
 acceso pedía el modelo de usuario equivocado —no habría autorizado ni al
@@ -204,8 +267,8 @@ propio emulador. Eso se diagnosticó y está documentado, y permitió afirmar qu
 
 ### P11. ¿Qué problemas encontraste?
 
-**Respuesta corta.** 27, catalogados con su causa y su verificación. Y el dato
-que más dice de ellos: **solo 4 de 27 los habría encontrado el compilador**.
+**Respuesta corta.** 30, catalogados con su causa y su verificación. Y el dato
+que más dice de ellos: **solo 4 de 30 los habría encontrado el compilador**.
 
 **Los tres patrones**, que valen más que la lista:
 
@@ -248,8 +311,15 @@ respuesta sin límite.
 
 **Respuesta corta.** El cliente sí; el despliegue del servidor no, y está
 identificado lo que falta: php-fpm con nginx en lugar del servidor de
-desarrollo, y cerrar el sondeo sustituyéndolo por los eventos de tiempo real,
-que ya funcionan.
+desarrollo, y espaciar el sondeo apoyándose en los eventos de tiempo real, que
+ya funcionan.
+
+**Cuidado con cómo lo dices**, porque la respuesta fácil es la peor. No es
+«sustituir el sondeo por eventos»: el sondeo tiene un segundo trabajo que el
+WebSocket no hace, que es **recuperar cuando la conexión muere en silencio** —
+no se desconecta, simplemente deja de traer cosas. Lo correcto es **eventos más
+sondeo a 60 segundos**, que divide esa carga entre seis sin quedarse sin red de
+seguridad. Está decidido así y escrito en `APUNTES-FCM-REVERB-AUTH.md`.
 
 ---
 
@@ -281,15 +351,15 @@ FCM, y se corrigieron los defectos que el desarrollo destapó.
 
 | Dato | Valor |
 |---|---|
-| Archivos Kotlin / líneas | 78 / 6.726 |
+| Archivos Kotlin / líneas | 79 / 7.442 |
 | Casos de prueba en teléfono físico | 13, todos superados |
-| Problemas encontrados y resueltos | 27 |
+| Problemas encontrados y resueltos | 30 |
 | De esos, detectables al compilar | **4** |
-| Migraciones de base de datos | 22 |
-| Canales de tiempo real cerrados por seguridad | 2 |
+| Migraciones de base de datos | 23 |
+| Hallazgos de seguridad corregidos | 5 |
 | Reglas de R8 propias que hicieron falta | 5 `-dontwarn`, ninguna más |
 
-**El número que más trabaja por ti es el "4 de 27".** Justifica por sí solo
+**El número que más trabaja por ti es el "4 de 30".** Justifica por sí solo
 toda la fase de pruebas en hardware real.
 
 ---
@@ -299,6 +369,6 @@ toda la fase de pruebas en hardware real.
 | Documento | Qué contiene |
 |---|---|
 | `ARQUITECTURA.md` | Cómo funciona el código, por capas. §21.1 decisiones, §21.2 deuda, §22 escalabilidad |
-| `PROBLEMAS.md` | Los 27 defectos, con causa y verificación |
+| `PROBLEMAS.md` | Los 30 defectos, con causa y verificación |
 | `PRUEBAS.md` | El plan de pruebas y sus resultados |
 | `README.md` | Puesta en marcha y seguridad pendiente |

@@ -30,6 +30,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->brandName('Agromarket FACIVITEC')
             ->login()
             ->colors([
                 'primary' => Color::Amber,
