@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -41,6 +42,48 @@ class AuthController extends Controller
             return response()->json([
                 'message' => 'La cuenta de Microsoft no tiene correo disponible.',
             ], 422);
+        }
+
+        // EL DOMINIO DEL CORREO NO BASTA POR SI SOLO, y por eso esta esto antes.
+        // El campo `mail` de un directorio de Entra ID es MUTABLE y NO
+        // VERIFICADO: el administrador de CUALQUIER organizacion de Microsoft
+        // puede ponerle a un usuario suyo un correo @live.uleam.edu.ec. Con ese
+        // token pasaria la comprobacion de dominio de abajo y entraria como el
+        // usuario de la ULEAM que tenga ese correo. Es un ataque con nombre
+        // propio, nOAuth, y la propia guia de Microsoft dice que el correo que
+        // devuelve el directorio no debe usarse como identificador.
+        //
+        // La restriccion al inquilino de la ULEAM vive en msal_config.json, o
+        // sea EN LA APP, y a este endpoint se le puede llamar sin pasar por la
+        // app. Asi que hay que preguntarle a Graph DE QUE ORGANIZACION viene el
+        // token, que es el mismo criterio que ya se sigue con /me: no se lee el
+        // JWT a mano, porque ese token es para Graph y solo Graph debe
+        // interpretarlo. User.Read, el unico scope que pide la app, basta para
+        // esta consulta y devuelve el id del inquilino.
+        $organizacion = Http::withToken($request->access_token)
+            ->get('https://graph.microsoft.com/v1.0/organization');
+
+        // Falla CERRADO a proposito: si no se puede confirmar el inquilino, no
+        // se entra. Una cuenta Microsoft PERSONAL recibe error en este endpoint
+        // (no admite acceso delegado con cuentas personales), asi que la misma
+        // comprobacion las rechaza de paso.
+        $inquilino = $organizacion->successful()
+            ? $organizacion->json('value.0.id')
+            : null;
+
+        if ($inquilino !== self::INQUILINO_ULEAM) {
+            // Se registra el motivo REAL porque al usuario se le responde lo
+            // mismo que ante un dominio ajeno, y sin esto un fallo de permisos
+            // del directorio seria indistinguible de un intento de suplantacion.
+            Log::warning('Login de Microsoft rechazado por inquilino', [
+                'inquilino'  => $inquilino,
+                'correo'     => $correo,
+                'http_graph' => $organizacion->status(),
+            ]);
+
+            return response()->json([
+                'message' => 'Debes iniciar sesión con tu cuenta institucional de la ULEAM.',
+            ], 403);
         }
 
         // 403 y no 422: la cuenta de Microsoft es válida, lo que no es válido
@@ -202,6 +245,14 @@ class AuthController extends Controller
     // Azure acepta cualquier cuenta Microsoft (incluida una personal), así que
     // el control real es este: el endpoint acepta cualquier token de Graph que
     // le manden, venga de la app o de Postman.
+    // Inquilino (tenant) de la ULEAM en Entra ID. NO es un secreto: viaja en
+    // claro en cada peticion de login y esta tambien en los dos msal_config.json
+    // de la app. Se comprobo consultando el endpoint publico de descubrimiento
+    // de Microsoft, donde uleam.edu.ec y live.uleam.edu.ec resuelven los dos a
+    // este emisor. Es el ancla de identidad de verdad: el correo se puede
+    // falsificar desde otro directorio, pertenecer a ESTE inquilino no.
+    public const INQUILINO_ULEAM = '31a17900-7589-4cfc-b11a-f4e83c27b8ed';
+
     public const DOMINIOS_INSTITUCIONALES = [
         'uleam.edu.ec',
         'live.uleam.edu.ec',

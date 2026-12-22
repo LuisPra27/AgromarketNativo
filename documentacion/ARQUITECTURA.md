@@ -2642,6 +2642,7 @@ que no tenerla.
 
 | Qué | Cuándo |
 |---|---|
+| `auth/microsoft` confiando en el **dominio del correo**, que un directorio ajeno puede falsificar (nOAuth); ahora se exige el inquilino de la ULEAM (`PROBLEMAS.md` 2.8) | 22/12/2026 |
 | Las siete rutas `repartidor/*` **sin comprobar que el repartidor esté aprobado**, y `disponibles` enviando cédula, teléfono y correo del cliente (`EsRepartidorAprobado`, `PROBLEMAS.md` 2.7) | 22/12/2026 |
 | `complete()` acreditando el incentivo **dos veces** con dos escaneos simultáneos (`lockForUpdate`, `PROBLEMAS.md` 3.5) | 22/12/2026 |
 | `auth/register` creando cuentas **sin validar el dominio institucional** (`PROBLEMAS.md` 2.6) | 21/12/2026 |
@@ -2709,7 +2710,7 @@ Están en `README.md` con más detalle.
 | # | Qué | Estado |
 |---|---|---|
 | 0 | Canal `repartidores` público | **Cerrado** el 7/11/2026 (`PrivateChannel`) |
-| 1 | Validación de dominio en `auth/microsoft` | **Hecho** el 29/10/2026 |
+| 1 | Validación de dominio en `auth/microsoft` | **Hecho** el 29/10/2026, y reforzado el 22/12/2026 con la verificación del inquilino (el dominio solo no bastaba) |
 | 2 | Huella de firma del APK de entrega en Azure | **Cerrado** el 8/11/2026 (los dos hashes, debug y release) |
 | 3 | Reglas de R8 para release | **Cerrado** el 8/11/2026, verificado **en ejecución** con el APK firmado |
 | 4 | `auth/register` sin validar el dominio | **Cerrado** el 21/12/2026 (ruta y método borrados) |

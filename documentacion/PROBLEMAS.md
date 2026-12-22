@@ -15,12 +15,12 @@ quedó arreglado.
 
 ## Resumen
 
-**34 problemas corregidos.** Por tipo:
+**35 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
 | Bloqueantes | 4 | El modo repartidor entero era inservible |
-| Seguridad | 7 | Dos canales públicos con datos personales |
+| Seguridad | 8 | Un directorio ajeno podía suplantar un correo de la ULEAM |
 | Corrección de datos | 5 | Carrera al numerar los pedidos |
 | Rendimiento | 6 | Ninguna clave foránea indexada |
 | Fiabilidad | 5 | Un Reverb caído perdía el pedido |
@@ -34,9 +34,9 @@ quedó arreglado.
 | Leyendo el código para documentarlo **o para explicarlo** | 12 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
-| Revisando el código ya publicado en el repositorio | 2 |
+| Revisando el código ya publicado en el repositorio | 3 |
 
-Solo **4 de 34** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 35** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -316,6 +316,62 @@ middleware corta antes de llegar al controlador); el repartidor aprobado sigue
 recibiendo 200 y 204 en todas; sin token la respuesta sigue siendo 401 y no 403.
 El payload de `disponibles` ya no trae los tres campos y el de `viaje-actual`
 si trae el telefono.
+
+---
+
+### 2.8 El dominio del correo no bastaba: un directorio ajeno podia suplantarlo
+
+**Que se veia.** Nada. El login funciona y rechaza correos que no sean de la
+ULEAM, asi que por fuera el control parecia completo.
+
+**Que pasaba.** `auth/microsoft` recibe un token de Microsoft Graph, pregunta a
+`/me` quien es y comprueba el **dominio del correo**. El problema es de donde
+sale ese correo: el campo `mail` de un directorio de Entra ID es **mutable y no
+verificado**, asi que el administrador de **cualquier** organizacion de
+Microsoft puede ponerle a un usuario suyo un correo `@live.uleam.edu.ec`. Con
+ese token se pasaba la comprobacion de dominio, y como el usuario se buscaba
+tambien por correo, se entraba **como el usuario de la ULEAM que tuviera ese
+correo**.
+
+La restriccion al inquilino de la ULEAM existia, pero vivia en
+`msal_config.json`, o sea **en la aplicacion**, y a este endpoint se le puede
+llamar sin pasar por ella.
+
+**Por que no se habia detectado.** Porque la comprobacion que habia *parecia*
+la correcta: valida en el servidor, con el dominio completo y no un
+`str_ends_with`. El error no estaba en como se comprobaba el correo sino en
+**confiar en el correo**. Es un ataque con nombre propio, **nOAuth**, descrito
+publicamente en 2023, y la propia guia de Microsoft dice que el correo que
+devuelve el directorio no debe usarse como identificador.
+
+Es ademas el tercer caso del mismo patron que 2.5 y 2.7, un piso mas arriba:
+alli la garantia estaba en la pantalla, aqui en un dato que lo escribe otro.
+
+**Arreglo.** Antes de mirar el dominio, se le pregunta a Graph **de que
+organizacion viene el token**, con `GET /v1.0/organization`, y se exige que el
+id sea el de la ULEAM. Se consulta a Graph en vez de leer el JWT a mano por el
+mismo criterio que ya se seguia con `/me`: ese token es para Graph y solo Graph
+debe interpretarlo. `User.Read`, el unico permiso que pide la aplicacion, basta
+para esa consulta. Falla **cerrado**: si no se puede confirmar el inquilino, no
+se entra. De paso rechaza las cuentas Microsoft personales, que no tienen
+acceso a ese endpoint.
+
+**NO** se quito el emparejamiento por correo, aunque parezca lo natural: 550
+usuarios creados por el *seeder* tienen correo y **no** tienen `microsoft_id`, y
+`correo` es `unique`, asi que quitarlo haria que su primer login intentara crear
+un duplicado y respondiera 500. Y deja de hacer falta: el ataque necesita un
+directorio ajeno, que es justo lo que la comprobacion del inquilino bloquea.
+
+**Verificacion, y lo que falta.** El identificador del inquilino se confirmo
+contra el endpoint publico de descubrimiento de Microsoft: `uleam.edu.ec` y
+`live.uleam.edu.ec` resuelven los dos a `31a17900-7589-4cfc-b11a-f4e83c27b8ed`,
+que es la constante del codigo. Esa es la parte que, de estar mal, dejaria fuera
+a todo el mundo. **Lo que no se puede comprobar sin un inicio de sesion real**
+es que el directorio de la ULEAM permita esa consulta a un estudiante; la
+documentacion dice que el rol `User` basta, pero eso solo lo demuestra una
+cuenta real. Por eso el rechazo escribe en el registro el motivo exacto: sin
+eso, un permiso denegado del directorio seria indistinguible de un intento de
+suplantacion.
 
 ---
 

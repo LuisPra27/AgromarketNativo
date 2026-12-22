@@ -137,9 +137,17 @@ consiente por sí mismo.
 
 **El matiz que conviene adelantar tú.** Son dos cosas distintas: dónde se
 **administra** la aplicación (directorio personal) y dónde **inician sesión**
-los usuarios (el inquilino de la ULEAM, verificado contra el endpoint público
-de Microsoft). Y el control de que el correo sea institucional lo hace el
-servidor, que sí es propio.
+los usuarios (el inquilino de la ULEAM). Y los dos controles los hace el
+**servidor**, que sí es propio: comprueba contra Microsoft que el token venga
+del inquilino de la ULEAM, y además que el correo sea de un dominio
+institucional.
+
+**Si preguntan por qué las dos cosas**, ahí hay una respuesta que luce: el
+dominio del correo **solo** no basta, porque el correo de un directorio de
+Entra ID es mutable y lo escribe el administrador de esa organización, así que
+otra organización podría poner un correo de la ULEAM en una cuenta suya. Es un
+ataque conocido —**nOAuth**— y por eso el ancla de identidad es el inquilino,
+que no se puede falsificar desde fuera.
 
 ### P7. ¿Por qué MVVM, Compose, Hilt?
 
