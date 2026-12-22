@@ -2642,6 +2642,7 @@ que no tenerla.
 
 | Qué | Cuándo |
 |---|---|
+| Tras cerrar sesion, el boton de login quedaba **deshabilitado** con una rueda girando: el `LoginViewModel` cuelga de la Activity y no soltaba `cargando` en el camino bueno (`PROBLEMAS.md` 1.5) | 22/12/2026 |
 | `auth/microsoft` confiando en el **dominio del correo**, que un directorio ajeno puede falsificar (nOAuth); ahora se exige el inquilino de la ULEAM (`PROBLEMAS.md` 2.8) | 22/12/2026 |
 | Las siete rutas `repartidor/*` **sin comprobar que el repartidor esté aprobado**, y `disponibles` enviando cédula, teléfono y correo del cliente (`EsRepartidorAprobado`, `PROBLEMAS.md` 2.7) | 22/12/2026 |
 | `complete()` acreditando el incentivo **dos veces** con dos escaneos simultáneos (`lockForUpdate`, `PROBLEMAS.md` 3.5) | 22/12/2026 |

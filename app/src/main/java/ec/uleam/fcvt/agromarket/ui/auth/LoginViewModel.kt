@@ -42,6 +42,19 @@ class LoginViewModel @Inject constructor(
                 val accessToken = microsoftAuthClient.iniciarSesion(activity)
                 val respuesta = authApi.microsoft(MicrosoftLoginRequest(accessToken))
                 sessionRepository.iniciarSesion(respuesta.token, respuesta.usuario)
+
+                // HAY QUE SOLTAR cargando TAMBIEN EN EL CAMINO BUENO, aunque
+                // parezca que no hace falta porque la pantalla desaparece sola
+                // al pasar la sesion a Activa. Este ViewModel NO muere con ella:
+                // LoginScreen se dibuja en el `when` de MainActivity y no dentro
+                // de un NavHost, asi que su hiltViewModel() cuelga del
+                // ViewModelStore de la ACTIVITY y vive mientras viva la Activity.
+                // Sin esta linea, el estado se quedaba en cargando para siempre y
+                // al volver al login (al cerrar sesion, o tras un 401) reaparecia
+                // la MISMA instancia con el boton deshabilitado: no se podia
+                // volver a entrar sin matar la app. Se veia como una rueda girando
+                // eternamente, que es lo que lo disfrazaba de "esta cargando".
+                _estado.value = LoginUiState()
             } catch (e: MicrosoftCancelado) {
                 _estado.value = LoginUiState()
             } catch (e: Exception) {

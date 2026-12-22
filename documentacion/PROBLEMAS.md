@@ -15,11 +15,11 @@ quedó arreglado.
 
 ## Resumen
 
-**35 problemas corregidos.** Por tipo:
+**36 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
-| Bloqueantes | 4 | El modo repartidor entero era inservible |
+| Bloqueantes | 5 | El modo repartidor entero era inservible |
 | Seguridad | 8 | Un directorio ajeno podía suplantar un correo de la ULEAM |
 | Corrección de datos | 5 | Carrera al numerar los pedidos |
 | Rendimiento | 6 | Ninguna clave foránea indexada |
@@ -30,13 +30,13 @@ quedó arreglado.
 
 | Cómo | Cuántos |
 |---|---|
-| **Probando en un celular físico contra el backend real** | 11 |
+| **Probando en un celular físico contra el backend real** | 12 |
 | Leyendo el código para documentarlo **o para explicarlo** | 12 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
 | Revisando el código ya publicado en el repositorio | 3 |
 
-Solo **4 de 35** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 36** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -129,6 +129,46 @@ desde el móvil.
 
 **Arreglo.** Los cuatro, uno por uno. **Verificación:** en celular físico, los
 dos canales privados reciben eventos y el Tablero se recarga solo.
+
+---
+
+### 1.5 Tras cerrar sesion no se podia volver a entrar
+
+**Que se veia.** La pantalla de login con el boton en gris y una rueda girando,
+indefinidamente. Saliendo de la aplicacion y volviendo a abrirla, el boton
+aparecia normal.
+
+**Que pasaba.** La rueda no indicaba nada: el boton estaba **deshabilitado**
+(`enabled = !estado.cargando`) y no se podia pulsar. `LoginViewModel` ponia
+`cargando = true` al empezar y lo soltaba en los dos caminos de error, pero
+**no en el camino bueno**: cuando el login salia bien, la pantalla desaparecia
+sola al pasar la sesion a `Activa` y parecia que no hacia falta.
+
+Si hacia falta, porque **ese ViewModel no muere con la pantalla**. `LoginScreen`
+se dibuja directamente en el `when` de `MainActivity`, no dentro de un
+`NavHost`, asi que su `hiltViewModel()` cuelga del `ViewModelStore` de la
+**Activity** y vive mientras viva la Activity. Al volver al login reaparecia la
+misma instancia, todavia en `cargando`.
+
+**Por que no se habia detectado.** Porque para verlo hay que iniciar sesion,
+cerrarla y volver a entrar **sin matar la aplicacion**, y eso casi nunca se hace
+seguido: al probar se cierra sesion y se sale, o se reinstala, y las dos cosas
+destruyen la Activity y con ella el ViewModel. Y el sintoma **se disfrazaba de
+normalidad**: una rueda girando se lee como "esta cargando", no como "esto esta
+roto".
+
+**Por que importaba mas de lo que parece.** No era solo el logout. El mismo
+camino lo recorre una sesion que **caduca por un 401**: al usuario lo devuelven
+al login y se quedaba sin poder entrar hasta matar la aplicacion a mano. Y en
+una demostracion, cerrar sesion para ensenar el inicio de sesion es lo primero
+que uno hace.
+
+**Arreglo.** Soltar el estado tambien despues de `sessionRepository.iniciarSesion(...)`.
+Una linea, con el comentario que explica por que hace falta aunque la pantalla
+ya no este.
+
+**Verificacion.** `assembleRelease` correcto y probado en el telefono: entrar,
+cerrar sesion y volver a entrar sin salir de la aplicacion.
 
 ---
 
