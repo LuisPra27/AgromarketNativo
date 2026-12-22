@@ -15,13 +15,13 @@ quedó arreglado.
 
 ## Resumen
 
-**32 problemas corregidos.** Por tipo:
+**34 problemas corregidos.** Por tipo:
 
 | Tipo | Cuántos | El más grave |
 |---|---|---|
 | Bloqueantes | 4 | El modo repartidor entero era inservible |
-| Seguridad | 6 | Dos canales públicos con datos personales |
-| Corrección de datos | 4 | Carrera al numerar los pedidos |
+| Seguridad | 7 | Dos canales públicos con datos personales |
+| Corrección de datos | 5 | Carrera al numerar los pedidos |
 | Rendimiento | 6 | Ninguna clave foránea indexada |
 | Fiabilidad | 5 | Un Reverb caído perdía el pedido |
 | Interfaz y coherencia | 7 | Un identificador de pedido que no coincidía con el del admin |
@@ -34,8 +34,9 @@ quedó arreglado.
 | Leyendo el código para documentarlo **o para explicarlo** | 12 |
 | Comparando con una version exploratoria previa | 5 |
 | Al compilar o al preparar el APK de entrega | 4 |
+| Revisando el código ya publicado en el repositorio | 2 |
 
-Solo **4 de 32** los habría encontrado el compilador. Los demás exigieron
+Solo **4 de 34** los habría encontrado el compilador. Los demás exigieron
 ejecutar la aplicación o releer el código con intención de explicarlo.
 
 ---
@@ -275,6 +276,49 @@ Tras reconstruir la imagen: `POST /api/auth/register` responde **404**, mientras
 `auth/microsoft` sigue en 422 sin token, `facultades` y `configuraciones/publicas` en 200
 y `auth/me` en 401 sin token. Fila eliminada tambien de la Tabla 28 del Anexo 2.
 
+### 2.7 Las rutas del repartidor solo exigian tener sesion, no estar aprobado
+
+**Que se veia.** Nada. En la aplicacion el modo repartidor solo aparece si
+`estado_repartidor == 'aprobado'`, asi que desde la interfaz era imposible
+llegar ahi sin permiso.
+
+**Que pasaba.** Esa comprobacion vivia **solo en el cliente**. Las siete rutas
+de `repartidor/*` estaban dentro del grupo `auth:usuario`, que unicamente exige
+un token valido. Cualquier usuario registrado podia llamarlas a mano con el
+token que la propia aplicacion le habia dado al iniciar sesion.
+
+La peor era `repartidor/disponibles`, que ademas carga la relacion `cliente`:
+devolvia **cedula, telefono y correo** de todos los clientes con un pedido
+pendiente de reparto. El `$hidden` del problema 2.5 tapa la clave y los tokens,
+no esos tres campos, que son datos personales legitimos para un repartidor que
+ya acepto el viaje, y no para cualquiera.
+
+**Por que no se habia detectado.** Por el mismo error de razonamiento que 2.5,
+un paso mas arriba: alli la pregunta era "la pantalla no lo muestra, luego no
+viaja"; aqui es "la pantalla no deja entrar, luego nadie entra". Las dos
+confunden lo que la aplicacion *ofrece* con lo que el servidor *permite*. Una
+garantia que vive en el cliente no es una garantia: el cliente es justo la
+pieza que el atacante controla.
+
+**Arreglo.** Un middleware propio, `EsRepartidorAprobado`, aplicado al **grupo**
+entero de rutas y no metodo por metodo. Esa decision es lo importante: puesto en
+el grupo, una ruta de repartidor que se anada en el futuro nace protegida, en vez
+de depender de que alguien recuerde copiar un `if`. Devuelve 403 y no 401 porque
+el token es valido; lo que falta es el permiso. Y `disponibles` oculta ahora
+`cedula`, `telefono` y `correo` del cliente con `makeHidden`, no con `$hidden` en
+el modelo, porque una vez aceptado el viaje `viaje-actual` **si** debe dar el
+telefono para que el repartidor avise al llegar.
+
+**Verificacion.** Con dos tokens reales contra el backend: un usuario
+`no_postulado` recibe 403 en las siete rutas, incluidas `accept`, `complete` y
+`solicitar-cancelacion` sobre un pedido que **si existe** (lo que prueba que el
+middleware corta antes de llegar al controlador); el repartidor aprobado sigue
+recibiendo 200 y 204 en todas; sin token la respuesta sigue siendo 401 y no 403.
+El payload de `disponibles` ya no trae los tres campos y el de `viaje-actual`
+si trae el telefono.
+
+---
+
 ## 3. Corrección de datos
 
 ### 3.1 Dos pedidos simultáneos del mismo cliente recibían el mismo número
@@ -327,6 +371,36 @@ lados.
 (`required_if:metodo_entrega,delivery`), con el aviso en rojo mientras falte:
 el botón está desactivado por esa causa y un botón apagado sin explicación es
 un callejón sin salida.
+
+---
+
+### 3.5 Dos escaneos simultaneos acreditaban el incentivo dos veces
+
+**Que se veia.** Nada en condiciones normales. Haria falta que el mismo QR se
+leyera dos veces en el mismo instante.
+
+**Que pasaba.** `complete()` comprobaba el repartidor asignado, el estado del
+pedido y el hash del QR **sobre el pedido leido al entrar en la peticion**, y
+solo despues abria la transaccion. Dos peticiones casi simultaneas pasaban las
+tres comprobaciones las dos, porque ninguna habia confirmado todavia, y las dos
+ejecutaban el `increment('balance')`. El incremento es atomico en SQL, asi que
+no se perdia dinero: se sumaba **de mas**.
+
+**Por que no se habia detectado.** Porque la ventana es de milisegundos y hace
+falta provocarla. Pero el dato que lo delata estaba a la vista: `accept()`, en el
+mismo archivo, **si** tenia `lockForUpdate()` con una segunda comprobacion dentro
+de la transaccion, y con un comentario explicando que era contra dos toques
+simultaneos. O sea que el problema estaba entendido y resuelto en un metodo y
+olvidado en el de al lado, que es el que mueve dinero.
+
+**Arreglo.** El mismo patron de `accept()`: dentro de la transaccion se relee la
+fila con `lockForUpdate()` exigiendo que siga sin entregar. El segundo escaneo
+espera al primero, lo encuentra ya en `entregado` y responde 422 sin sumar nada.
+
+**Verificacion.** Seis peticiones `complete` **en paralelo** con el mismo hash
+sobre el mismo pedido: una sola devolvio 200 y las otras cinco 422, y el balance
+del repartidor subio exactamente 0,25, no 1,50. Los datos de prueba se
+restauraron despues.
 
 ---
 

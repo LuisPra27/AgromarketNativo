@@ -195,10 +195,31 @@ class PedidoController extends Controller
 
         $incentivo = (float) \App\Models\Configuracion::get('incentivo_repartidor', 0.25);
 
-        DB::transaction(function () use ($pedido, $request, $incentivo) {
-            $pedido->update(['estado' => 'entregado']);
+        // Las comprobaciones de arriba se hacen sobre el pedido LEIDO AL ENTRAR,
+        // asi que dos escaneos casi simultaneos del mismo QR las pasaban los dos
+        // y el incentivo se acreditaba DOS VECES. Aqui se vuelve a leer la fila
+        // bloqueada y se exige que siga sin entregar: el segundo escaneo se
+        // queda esperando al primero, lo encuentra ya en 'entregado' y no suma.
+        // Es el mismo patron que accept(), que si lo tenia desde el principio.
+        $acreditado = DB::transaction(function () use ($pedido, $request, $incentivo) {
+            $pedidoFresh = Pedido::where('id', $pedido->id)
+                ->whereIn('estado', ['en_camino', 'listo_para_delivery'])
+                ->lockForUpdate()
+                ->first();
+
+            if (! $pedidoFresh) {
+                return false;
+            }
+
+            $pedidoFresh->update(['estado' => 'entregado']);
             $request->user()->increment('balance', $incentivo);
+
+            return true;
         });
+
+        if (! $acreditado) {
+            return response()->json(['message' => 'Este pedido ya fue entregado.'], 422);
+        }
 
         // Disparar evento para badges admin en tiempo real
         Eventos::emitir(new PedidoEntregado($pedido->fresh()));
@@ -237,6 +258,16 @@ class PedidoController extends Controller
             ->where('cliente_id', '!=', $request->user()->id)
             ->orderBy('created_at')
             ->get();
+
+        // En el Tablero el repartidor AUN NO ha aceptado el viaje, asi que no
+        // debe ver datos personales de alguien a quien quiza no le lleve nada.
+        // La pantalla solo pinta el nombre; cedula, telefono y correo viajaban
+        // en el JSON sin que nada los usara. Se ocultan aqui y no con $hidden
+        // en el modelo porque en viaje-actual, una vez aceptado, el repartidor
+        // SI necesita el telefono para avisar al cliente de que llego.
+        $pedidos->each(function (Pedido $pedido): void {
+            $pedido->cliente?->makeHidden(['cedula', 'telefono', 'correo']);
+        });
 
         return response()->json($pedidos);
     }

@@ -59,12 +59,17 @@ Route::middleware('auth:usuario')->group(function () {
     Route::post('pedidos', [PedidoController::class, 'store']);
     Route::get('pedidos/{pedido}', [PedidoController::class, 'show']);
 
-    // Repartidor
-    Route::get('repartidor/disponibles', [PedidoController::class, 'disponibles']);
-    Route::get('repartidor/mis-viajes', [PedidoController::class, 'misViajes']);
-    Route::post('repartidor/{pedido}/accept', [PedidoController::class, 'accept']);
-    Route::post('repartidor/{pedido}/complete', [PedidoController::class, 'complete']);
-    Route::post('repartidor/{pedido}/solicitar-cancelacion', [PedidoController::class, 'solicitarCancelacion']);
-    Route::get('repartidor/viaje-actual', [PedidoController::class, 'viajeActual']);
-    Route::get('repartidor/mis-liquidaciones', [AuthController::class, 'misLiquidaciones']);
+    // Repartidor. El grupo entero exige estado_repartidor == 'aprobado':
+    // antes solo pedian sesion, asi que cualquier usuario con token podia
+    // llamarlas a mano aunque la app no se lo ofreciera. Poner la condicion
+    // en el grupo y no en cada metodo hace que una ruta nueva nazca protegida.
+    Route::middleware('repartidor.aprobado')->group(function (): void {
+        Route::get('repartidor/disponibles', [PedidoController::class, 'disponibles']);
+        Route::get('repartidor/mis-viajes', [PedidoController::class, 'misViajes']);
+        Route::post('repartidor/{pedido}/accept', [PedidoController::class, 'accept']);
+        Route::post('repartidor/{pedido}/complete', [PedidoController::class, 'complete']);
+        Route::post('repartidor/{pedido}/solicitar-cancelacion', [PedidoController::class, 'solicitarCancelacion']);
+        Route::get('repartidor/viaje-actual', [PedidoController::class, 'viajeActual']);
+        Route::get('repartidor/mis-liquidaciones', [AuthController::class, 'misLiquidaciones']);
+    });
 });

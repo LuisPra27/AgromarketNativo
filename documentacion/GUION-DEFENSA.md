@@ -212,10 +212,26 @@ mantienen porque quitarlas exige una migración y no estorban.
 
 ### P8. ¿Qué medidas de seguridad tiene?
 
-**Respuesta corta.** Token Bearer con expiración de sesión manejada, el
-dominio institucional validado **en el servidor**, los canales de tiempo real
-privados y autorizados uno a uno, el tráfico sin cifrar permitido **solo**
-contra el servidor de desarrollo, y los secretos fuera del repositorio.
+**Respuesta corta.** Token Bearer de Sanctum, el dominio institucional
+validado **en el servidor**, autorización por rol también en el servidor y no
+solo en la interfaz, los canales de tiempo real privados y autorizados uno a
+uno, el tráfico sin cifrar permitido **solo** contra el host de desarrollo, y
+los secretos fuera del repositorio.
+
+**El ejemplo concreto**, que vale más que la lista: las rutas del repartidor
+exigen `estado_repartidor == 'aprobado'` **en un middleware del servidor**,
+no solo en la aplicación. Antes esa comprobación vivía únicamente en el
+cliente, y eso no protege nada: el cliente es justo la pieza que el atacante
+controla. Está puesto en el **grupo** de rutas, de modo que una ruta nueva
+nace protegida en lugar de depender de que alguien recuerde copiar la condición.
+
+**NO digas** que los tokens caducan. No caducan:
+`config/sanctum.php` tiene `'expiration' => null`, que es el valor por defecto
+de Laravel. Lo que sí está manejado es el **401**: el interceptor lo convierte
+en un evento de sesión expirada y la aplicación vuelve a `SinSesion` limpiando
+token, carrito y token de notificaciones. Si te preguntan por la caducidad, la
+respuesta honesta es que es una de las tareas de despliegue del Capítulo VI,
+junto con limitar los intentos de `auth/login`.
 
 **Lo que conviene decir sin que lo pregunten.** El almacén de claves de firma
 vive **fuera** del repositorio, porque `.gitignore` no cubre `*.jks` y un

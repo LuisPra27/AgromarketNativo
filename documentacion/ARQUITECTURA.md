@@ -2642,6 +2642,9 @@ que no tenerla.
 
 | Qué | Cuándo |
 |---|---|
+| Las siete rutas `repartidor/*` **sin comprobar que el repartidor esté aprobado**, y `disponibles` enviando cédula, teléfono y correo del cliente (`EsRepartidorAprobado`, `PROBLEMAS.md` 2.7) | 22/12/2026 |
+| `complete()` acreditando el incentivo **dos veces** con dos escaneos simultáneos (`lockForUpdate`, `PROBLEMAS.md` 3.5) | 22/12/2026 |
+| `auth/register` creando cuentas **sin validar el dominio institucional** (`PROBLEMAS.md` 2.6) | 21/12/2026 |
 | `repartidor/viaje-actual` devolviendo `{}` en vez de nada — **el modo repartidor entero era inservible** (§13.1) | 8/11/2026 |
 | Un Reverb caído haciendo **rollback del pedido** (`App\Support\Eventos`, §17.6) | 8/11/2026 |
 | Reverb que no responde colgando la petición (timeouts de 1 y 2 s en `broadcasting.php`) | 8/11/2026 |
@@ -2707,13 +2710,26 @@ Están en `README.md` con más detalle.
 |---|---|---|
 | 0 | Canal `repartidores` público | **Cerrado** el 7/11/2026 (`PrivateChannel`) |
 | 1 | Validación de dominio en `auth/microsoft` | **Hecho** el 29/10/2026 |
-| 2 | Huella de firma del APK de entrega en Azure | **Pendiente** |
-| 3 | Reglas de R8 para release | **Hecho en el build**, sin verificar en ejecución (§21.2) |
+| 2 | Huella de firma del APK de entrega en Azure | **Cerrado** el 8/11/2026 (los dos hashes, debug y release) |
+| 3 | Reglas de R8 para release | **Cerrado** el 8/11/2026, verificado **en ejecución** con el APK firmado |
+| 4 | `auth/register` sin validar el dominio | **Cerrado** el 21/12/2026 (ruta y método borrados) |
+| 5 | Rutas `repartidor/*` sin exigir repartidor aprobado | **Cerrado** el 22/12/2026 (middleware en el grupo) |
 
-El 2 es el que puede dejar la app inservible el día de la entrega: sin la
-huella, el login de Microsoft falla en el APK firmado aunque funcione en debug.
-El 3 ya no es un agujero abierto, pero sí media tarea: R8 compila, y lo que
-rompe se ve al ejecutar.
+Los cinco están cerrados. El 2 era el que podía dejar la app inservible el día
+de la entrega: sin la huella, el login de Microsoft falla en el APK firmado
+aunque funcione en debug. El 3 dejó de ser media tarea cuando el APK firmado se
+ejercitó entero contra el backend real: ninguna regla propia hizo falta más allá
+de los cinco `-dontwarn` de Tink.
+
+**Lo que queda abierto no es código de la aplicación, es despliegue**, y está
+escrito como recomendación en el Capítulo VI: el modelo `User` no implementa
+`FilamentUser`, así que en un entorno que no sea `local` el panel responde 403 a
+todos; `.env.example` trae `APP_ENV=local` y `APP_DEBUG=true`; el `Dockerfile`
+no tiene `CMD`, instala dependencias de desarrollo y usa `php-cli` en vez de
+`php-fpm` detrás de un servidor web; las credenciales sembradas por `UserSeeder`
+son públicas; `/archivos` no pide sesión (el nombre es un ULID, así que no se
+adivina, pero es ocultamiento, no control); `auth/login` no limita intentos; y
+los tokens de Sanctum no caducan (`'expiration' => null`).
 
 Las reglas propias viven en `app/src/release/keepRules/msal-tink.keep`, y son
 solo cinco `-dontwarn` de `com.google.crypto.tink`, que `nimbus-jose-jwt`
