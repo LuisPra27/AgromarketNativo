@@ -366,12 +366,19 @@ directorio ajeno, que es justo lo que la comprobacion del inquilino bloquea.
 contra el endpoint publico de descubrimiento de Microsoft: `uleam.edu.ec` y
 `live.uleam.edu.ec` resuelven los dos a `31a17900-7589-4cfc-b11a-f4e83c27b8ed`,
 que es la constante del codigo. Esa es la parte que, de estar mal, dejaria fuera
-a todo el mundo. **Lo que no se puede comprobar sin un inicio de sesion real**
-es que el directorio de la ULEAM permita esa consulta a un estudiante; la
-documentacion dice que el rol `User` basta, pero eso solo lo demuestra una
-cuenta real. Por eso el rechazo escribe en el registro el motivo exacto: sin
-eso, un permiso denegado del directorio seria indistinguible de un intento de
-suplantacion.
+a todo el mundo. Y la duda que quedaba —si el directorio de la ULEAM
+permite esa consulta a un estudiante— se cerro **con una cuenta real el mismo
+dia**: se aparcaron los tres campos unicos del usuario para que el login no
+encontrara a nadie, se inicio sesion desde el telefono y el recorrido entero
+funciono (Microsoft, perfil incompleto, cedula y telefono, sesion activa), con
+**cero rechazos por inquilino** en el registro. Despues se borro el usuario de
+prueba y se devolvieron los campos a su sitio, sin tocar los 14 pedidos, los 18
+viajes ni las 3 liquidaciones del usuario real.
+
+El rechazo escribe el motivo exacto en el registro de todos modos: sin eso, un
+permiso denegado del directorio seria indistinguible de un intento de
+suplantacion. **Coste medido:** `auth/microsoft` pasa de una consulta a Graph a
+dos, y la peticion completa tardo 1 s. Se paga una vez por inicio de sesion.
 
 ---
 
